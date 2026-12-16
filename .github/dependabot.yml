@@ -13,7 +13,6 @@ updates:
     directories:
       - /src/backend/calculator_core
       - /src/rotation
-      - /src/scheduler
       - /scripts
     schedule:
       interval: weekly

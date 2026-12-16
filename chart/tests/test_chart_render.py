@@ -14,7 +14,6 @@ from chart_support import (
     DIGEST,
     HELM_MISSING,
     POOL_ID,
-    REPO,
     REPOSITORY,
     WAF_ARN,
     Doc,
@@ -34,7 +33,8 @@ HTTP = ["add", "sub", "mul", "div", "history"]
 WORKER = "ingest"
 ROUTES = {name: [f"/api/v1/{name}", f"/api/eks/v1/{name}"] for name in HTTP}
 ANN = "alb.ingress.kubernetes.io/"
-TAG_KEYS = ["team-owner", "project-name", "app-name", "repo-name", "env-type"]
+HOOK = "argocd.argoproj.io/hook"
+HOOK_KEYS = (HOOK, "argocd.argoproj.io/hook-delete-policy", "argocd.argoproj.io/sync-wave")
 POLICIES = {"default-deny-all", *(f"{name}-network" for name in [*HTTP, WORKER, "migrate"])}
 
 
@@ -76,24 +76,19 @@ def test_namespace_enforces_restricted_pod_security(docs: list[Doc]) -> None:
         assert labels[f"pod-security.kubernetes.io/{mode}"] == "restricted"
 
 
-def test_resource_quota_and_limit_range(docs: list[Doc]) -> None:
-    hard = named(docs, "ResourceQuota", "calculator-quota")["spec"]["hard"]
-    assert set(hard) == {"pods", "requests.cpu", "requests.memory", "limits.cpu", "limits.memory"}
-    container = named(docs, "LimitRange", "calculator-limits")["spec"]["limits"][0]
-    assert container["type"] == "Container"
-    assert {"default", "defaultRequest", "min", "max"} <= set(container)
+def test_no_quota_and_no_limit_range_are_rendered(docs: list[Doc]) -> None:
+    assert not of_kind(docs, "ResourceQuota") and not of_kind(docs, "LimitRange")
 
 
-def test_service_accounts_carry_only_the_helm_ownership_annotations(docs: list[Doc]) -> None:
+def test_service_accounts_have_no_annotations_except_the_migrate_hook(docs: list[Doc]) -> None:
     accounts = of_kind(docs, "ServiceAccount")
     assert sorted(a["metadata"]["name"] for a in accounts) == ["calc", "history", "ingest", "migrate"]
     for account in accounts:
-        # Pod Identity needs no annotation (never a role ARN here); the Helm ownership metadata lets the release
-        # adopt accounts that were applied before it
-        assert set(account["metadata"]["annotations"]) == {
-            "meta.helm.sh/release-name",
-            "meta.helm.sh/release-namespace",
-        }
+        # Pod Identity needs no annotation (never a role ARN here); only the migrate account is a hook
+        if account["metadata"]["name"] == "migrate":
+            assert set(account["metadata"]["annotations"]) == set(HOOK_KEYS)
+        else:
+            assert "annotations" not in account["metadata"]
         assert account["automountServiceAccountToken"] is False
 
 
@@ -154,7 +149,7 @@ def test_requests_and_limits_on_every_container(docs: list[Doc]) -> None:
             assert res[section]["cpu"] and res[section]["memory"], name
     for deployment in of_kind(docs, "Deployment"):
         if deployment["metadata"]["name"] in {"add", "sub", "mul", "div"}:
-            assert deployment["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["cpu"] == "250m"
+            assert deployment["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["cpu"] == "100m"
 
 
 def test_topology_spread_across_zones(docs: list[Doc]) -> None:
@@ -228,7 +223,8 @@ def test_migrate_job_exists_once_and_is_one_shot(docs: list[Doc]) -> None:
     job = jobs[0]
     assert job["metadata"]["name"] == "migrate-1"  # the release revision of `helm template`
     spec = job["spec"]
-    assert spec["backoffLimit"] == 0 and spec["ttlSecondsAfterFinished"] > 0
+    assert spec["backoffLimit"] == 0
+    assert "ttlSecondsAfterFinished" not in spec and spec["activeDeadlineSeconds"] == 100
     pod = spec["template"]["spec"]
     assert pod["restartPolicy"] == "Never" and pod["serviceAccountName"] == "migrate"
     container = pod["containers"][0]
@@ -236,6 +232,14 @@ def test_migrate_job_exists_once_and_is_one_shot(docs: list[Doc]) -> None:
     env = {e["name"] for e in container["env"]}
     assert {"MASTER_SECRET_ARN", "DB_INSTANCE_HOST", "DB_HOST", "APP_SECRET_ARN"} <= env
     assert "probes" not in pod and "readinessProbe" not in container
+
+
+@pytest.mark.parametrize("deadline", [100, 75])
+def test_migrate_job_receives_its_own_deadline_as_the_settings_reference(env: str, deadline: int) -> None:
+    job = of_kind(render(env, {"migrate.activeDeadlineSeconds": str(deadline)}), "Job")[0]
+    values = {e["name"]: e.get("value") for e in job["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert values["MIGRATE_DEADLINE_SECONDS"] == str(deadline)
+    assert job["spec"]["activeDeadlineSeconds"] == deadline
 
 
 def test_migrate_job_name_follows_the_run_id(env: str) -> None:
@@ -252,9 +256,13 @@ def cidrs_of(rule: Doc, key: str) -> list[str]:
     return [peer["ipBlock"]["cidr"] for peer in rule[key]]
 
 
+# The address plan of the platform (contract value network/vpc-cidr, decision D23): the VPC belongs to the platform, so
+# the chart repeats the range in its environment files and this test pins it to the plan.
+ADDRESS_PLAN = {"dev": "10.30.0.0/16", "prod": "10.31.0.0/16"}
+
+
 def vpc_cidr(env: str) -> str:
-    parameters = json.loads((REPO / "parameters" / f"{env}.json").read_text(encoding="utf-8"))
-    return str(parameters["Parameters"]["VpcCidr"])
+    return ADDRESS_PLAN[env]
 
 
 def parameter_slices(env: str, indexes: tuple[int, ...]) -> list[str]:
@@ -292,13 +300,46 @@ def test_release_without_the_job_still_carries_the_migrate_policy(env: str, docs
     assert policy_map(release_docs)["migrate-network"] == policy_map(docs)["migrate-network"]
 
 
-def test_migrate_policy_carries_the_helm_ownership_annotations(env: str) -> None:
-    for overrides in ({}, {"migrate.enabled": False}):
-        policy = named(render(env, overrides), "NetworkPolicy", "migrate-network")
-        assert policy["metadata"]["annotations"] == {
-            "meta.helm.sh/release-name": "calculator",
-            "meta.helm.sh/release-namespace": "calculator",
-        }
+def hook(doc: Doc) -> tuple[str, str, int]:
+    """(hook phase, delete policy, sync wave) of an Argo CD hook object."""
+    annotations = doc["metadata"]["annotations"]
+    assert not [key for key in annotations if key.startswith("meta.helm.sh/")]
+    return (
+        annotations[HOOK],
+        annotations["argocd.argoproj.io/hook-delete-policy"],
+        int(annotations["argocd.argoproj.io/sync-wave"]),
+    )
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_migration_objects_are_presync_hooks_ordered_account_policy_job(env: str, enabled: bool) -> None:
+    docs = render(env, {"migrate.enabled": enabled})
+    account = named(docs, "ServiceAccount", "migrate")
+    policy = named(docs, "NetworkPolicy", "migrate-network")
+    assert hook(account) == ("PreSync", "BeforeHookCreation", -2)
+    assert hook(policy) == ("PreSync", "BeforeHookCreation", -1)
+    if enabled:
+        job = of_kind(docs, "Job")[0]
+        assert hook(job) == ("PreSync", "BeforeHookCreation", 0)
+        assert hook(account)[2] < hook(policy)[2] < hook(job)[2]
+        job_labels = job["spec"]["template"]["metadata"]["labels"]
+        assert policy["spec"]["podSelector"]["matchLabels"].items() <= job_labels.items()
+        selector = policy["spec"]["podSelector"]["matchLabels"].items()
+        for deployment in of_kind(docs, "Deployment"):
+            assert not selector <= deployment["spec"]["template"]["metadata"]["labels"].items()
+    else:
+        assert not of_kind(docs, "Job")
+
+
+def test_job_has_explicit_requests_and_limits_before_the_quota_exists(docs: list[Doc]) -> None:
+    resources = of_kind(docs, "Job")[0]["spec"]["template"]["spec"]["containers"][0]["resources"]
+    assert resources["requests"] and resources["limits"]
+
+
+def test_namespace_is_not_rendered_when_the_application_does_not_create_it(env: str) -> None:
+    docs = render(env, {"namespace.create": False})
+    assert of_kind(docs, "Namespace") == []
+    assert named(docs, "ServiceAccount", "migrate")
 
 
 @pytest.mark.parametrize("name", HTTP)
@@ -386,25 +427,29 @@ def test_no_secret_hostpath_or_privileged_anywhere(docs: list[Doc]) -> None:
 
 
 def ingresses(docs: list[Doc]) -> tuple[Doc, Doc]:
-    return named(docs, "Ingress", "calculator-preflight"), named(docs, "Ingress", "calculator-api")
+    return named(docs, "Ingress", "calculator-a-preflight"), named(docs, "Ingress", "calculator-b-api")
 
 
 def paths(ingress: Doc) -> list[tuple[str, str]]:
     return [(p["path"], p["backend"]["service"]["name"]) for p in ingress["spec"]["rules"][0]["http"]["paths"]]
 
 
-def test_two_ingresses_in_one_group_with_the_contract_routes(docs: list[Doc]) -> None:
+def test_two_ingresses_of_the_own_class_with_the_contract_routes(docs: list[Doc]) -> None:
     assert len(of_kind(docs, "Ingress")) == 2
     preflight, api = ingresses(docs)
     expected = sorted((path, name) for name, routes in ROUTES.items() for path in routes)
     assert sorted(paths(preflight)) == expected and sorted(paths(api)) == expected
     for ingress in (preflight, api):
-        assert ingress["spec"]["ingressClassName"] == "alb"
+        assert ingress["spec"]["ingressClassName"] == "alb-calculator"
         assert all(p["pathType"] == "Exact" for p in ingress["spec"]["rules"][0]["http"]["paths"])
         assert "defaultBackend" not in ingress["spec"]  # the controller builds the fixed 404 default itself
-    group = {anns(i)[ANN + "group.name"] for i in (preflight, api)}
-    assert len(group) == 1
-    assert int(anns(preflight)[ANN + "group.order"]) < int(anns(api)[ANN + "group.order"])
+
+
+def test_no_ingress_group_annotation_and_no_legacy_class(docs: list[Doc]) -> None:
+    """The load balancer is the application's own: the class fixes the group, the objects carry no group annotation."""
+    for ingress in ingresses(docs):
+        keys = set(anns(ingress))
+        assert not {ANN + "group.name", ANN + "group.order", "kubernetes.io/ingress.class"} & keys
 
 
 def test_jwt_validation_on_every_non_options_path(docs: list[Doc]) -> None:
@@ -431,42 +476,35 @@ def test_jwt_validation_on_every_non_options_path(docs: list[Doc]) -> None:
 
 def test_load_balancer_annotations(docs: list[Doc]) -> None:
     preflight, api = ingresses(docs)
-    exclusive = [
-        "scheme",
+    same = [
         "target-type",
         "backend-protocol",
         "healthcheck-protocol",
         "healthcheck-path",
         "listen-ports",
         "ssl-redirect",
-        "ssl-policy",
         "certificate-arn",
         "security-groups",
         "manage-backend-security-group-rules",
-        "load-balancer-attributes",
-        "tags",
     ]
-    for key in exclusive:  # Exclusive annotations of an IngressGroup must have the same value everywhere
+    for key in same:  # both objects share one load balancer: the load balancer annotations are identical
         assert anns(preflight)[ANN + key] == anns(api)[ANN + key], key
     ann = anns(api)
-    assert ann[ANN + "scheme"] == "internet-facing" and ann[ANN + "target-type"] == "ip"
+    assert ann[ANN + "target-type"] == "ip"
     assert ann[ANN + "backend-protocol"] == "HTTPS" and ann[ANN + "healthcheck-protocol"] == "HTTPS"
     assert ann[ANN + "healthcheck-path"] == "/health"
-    assert ann[ANN + "ssl-policy"] == "ELBSecurityPolicy-TLS13-1-2-2021-06"
     assert ann[ANN + "ssl-redirect"] == "443"
     assert json.loads(ann[ANN + "listen-ports"]) == [{"HTTP": 80}, {"HTTPS": 443}]
     assert ann[ANN + "certificate-arn"].startswith("arn:aws:acm:")
-    assert ann[ANN + "security-groups"] == "sg-0123456789abcdef0"
-    attributes = dict(item.split("=", 1) for item in ann[ANN + "load-balancer-attributes"].split(","))
-    assert attributes["routing.http.drop_invalid_header_fields.enabled"] == "true"
-    assert attributes["access_logs.s3.enabled"] == "true" and attributes["access_logs.s3.bucket"] == "example-alb-logs"
+    # the guard accepts exactly the platform frontend group and the platform backend group
+    assert ann[ANN + "security-groups"] == "sg-0123456789abcdef0,sg-0fedcba9876543210"
+    assert ann[ANN + "manage-backend-security-group-rules"] == "false"
 
 
-def test_tags_annotation_has_the_five_mandatory_tags(env: str, docs: list[Doc]) -> None:
+def test_ingress_has_no_annotation_owned_by_the_ingress_class(docs: list[Doc]) -> None:
+    owned = {ANN + key for key in ("scheme", "ssl-policy", "load-balancer-attributes", "tags")}
     for ingress in ingresses(docs):
-        tags = dict(item.split("=", 1) for item in anns(ingress)[ANN + "tags"].split(","))
-        assert list(tags) == TAG_KEYS
-        assert tags["env-type"] == env and all(tags[key] for key in TAG_KEYS)
+        assert not owned & set(anns(ingress))
 
 
 def test_waf_only_in_prod(env: str, docs: list[Doc]) -> None:
@@ -496,7 +534,14 @@ def test_bad_deployment_values_stop_the_render(overrides: dict[str, str | bool],
 
 
 @pytest.mark.parametrize(
-    "missing", ["ingress.certificateArn", "ingress.securityGroupId", "auth.appClientId", "app.dbHost"]
+    "missing",
+    [
+        "ingress.certificateArn",
+        "ingress.securityGroupId",
+        "ingress.backendSecurityGroupId",
+        "auth.appClientId",
+        "app.dbHost",
+    ],
 )
 def test_missing_deployment_values_stop_the_render(missing: str) -> None:
     result = run_helm("template", helm_args("dev", drop=(missing,)))
@@ -517,13 +562,6 @@ def test_dev_and_prod_differ_only_by_environment_values() -> None:
         return sorted((d["kind"], d["metadata"]["name"]) for d in docs if d["kind"] != "PodDisruptionBudget")
 
     assert shape(dev) == shape(prod)
-
-
-def test_access_logs_are_omitted_when_no_bucket_is_given(env: str) -> None:
-    """The log bucket arrives with the storage stack (task 5.1): until then the load balancer has no access logs."""
-    for ingress in ingresses(render(env, drop=("ingress.accessLogs.bucket",))):
-        attributes = dict(item.split("=", 1) for item in anns(ingress)[ANN + "load-balancer-attributes"].split(","))
-        assert attributes == {"routing.http.drop_invalid_header_fields.enabled": "true"}
 
 
 def test_only_the_history_workload_gets_the_cursor_secret_and_it_is_required(env: str, docs: list[Doc]) -> None:
@@ -578,12 +616,6 @@ def test_the_worker_needs_queue_and_bucket(missing: str) -> None:
     assert result.returncode != 0 and missing in result.stderr
 
 
-def test_load_balancer_logs_go_to_the_alb_prefix(docs: list[Doc]) -> None:
-    for ingress in ingresses(docs):
-        attributes = dict(item.split("=", 1) for item in anns(ingress)[ANN + "load-balancer-attributes"].split(","))
-        assert attributes["access_logs.s3.prefix"] == "alb"  # the only prefix the bucket policy accepts
-
-
 def test_one_autoscaler_per_http_workload_with_the_cpu_target_and_window(env: str, docs: list[Doc]) -> None:
     autoscalers = of_kind(docs, "HorizontalPodAutoscaler")
     assert sorted(a["metadata"]["name"] for a in autoscalers) == sorted(HTTP)  # never the worker
@@ -594,7 +626,7 @@ def test_one_autoscaler_per_http_workload_with_the_cpu_target_and_window(env: st
             "kind": "Deployment",
             "name": hpa["metadata"]["name"],
         }
-        assert spec["minReplicas"] == (2 if env == "prod" else 1) and spec["maxReplicas"] == 4
+        assert spec["minReplicas"] == (2 if env == "prod" else 1) and spec["maxReplicas"] == 2
         assert spec["metrics"] == [
             {
                 "type": "Resource",
@@ -621,10 +653,20 @@ def _amount(text: str) -> float:
     return float(text)
 
 
-def test_quota_fits_every_workload_at_maximum_replicas_plus_one_surge_pod(docs: list[Doc]) -> None:
-    hard = named(docs, "ResourceQuota", "calculator-quota")["spec"]["hard"]
+# The quota of the calculator in aws/registrations/<env>.json of the platform repository (owner decision of 2026-12-16):
+# pods 20, requests 1500m and 2560Mi, limits 4000m and 5120Mi. The same numbers apply to dev and prod.
+PLATFORM_QUOTA = {
+    "pods": 20,
+    "requests.cpu": 1.5,
+    "requests.memory": 2560.0,
+    "limits.cpu": 4.0,
+    "limits.memory": 5120.0,
+}
+
+
+def test_the_workloads_fit_the_platform_quota_at_maximum_replicas_plus_one_surge_pod(docs: list[Doc]) -> None:
     maximum = {a["metadata"]["name"]: a["spec"]["maxReplicas"] for a in of_kind(docs, "HorizontalPodAutoscaler")}
-    totals = dict.fromkeys(hard, 0.0)
+    totals = dict.fromkeys(PLATFORM_QUOTA, 0.0)
 
     def add(pods: int, resources: Doc) -> None:
         totals["pods"] += pods
@@ -638,4 +680,4 @@ def test_quota_fits_every_workload_at_maximum_replicas_plus_one_surge_pod(docs: 
         add(pods, deployment["spec"]["template"]["spec"]["containers"][0]["resources"])
     add(1, of_kind(docs, "Job")[0]["spec"]["template"]["spec"]["containers"][0]["resources"])  # migrate pod running
     for key, used in totals.items():
-        assert used <= _amount(hard[key]), f"{key}: {used} is above the quota {hard[key]}"
+        assert used <= PLATFORM_QUOTA[key], f"{key}: {used} is above the platform quota {PLATFORM_QUOTA[key]}"

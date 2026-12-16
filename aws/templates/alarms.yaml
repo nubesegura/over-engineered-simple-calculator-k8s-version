@@ -1,0 +1,382 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Application alarms of the calculator (requirement 13): CloudWatch alarms on the target groups and the load
+  balancer of the application, the database and its proxy and the ingestion queues, all with the alerts topic of
+  the application as action. Platform alarms (nodes, control plane, builds, Health events) live in the platform
+  repository. The load balancer and target group dimensions only exist after the Helm step:
+  scripts/discover_targets.py reads them by tag and the deployment passes them as parameters, so a recreated
+  application needs no manual edit.
+
+Parameters:
+  EnvType:
+    Type: String
+    AllowedValues: [dev, prod]
+  Context:
+    Type: String
+    Default: oecalc
+    AllowedPattern: "^[a-z0-9]+$"
+  RegionCode:
+    Type: String
+    AllowedPattern: "^[a-z0-9]+$"
+  LoadBalancerDimension:
+    Type: String
+    AllowedPattern: "^app/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}$"
+    Description: LoadBalancer dimension of the application load balancer (app/NAME/ID), found by tag
+  TargetGroupAdd:
+    Type: String
+    AllowedPattern: "^targetgroup/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}$"
+    Description: TargetGroup dimension of the add service (targetgroup/NAME/ID), found by tag
+  TargetGroupSub:
+    Type: String
+    AllowedPattern: "^targetgroup/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}$"
+  TargetGroupMul:
+    Type: String
+    AllowedPattern: "^targetgroup/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}$"
+  TargetGroupDiv:
+    Type: String
+    AllowedPattern: "^targetgroup/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}$"
+  TargetGroupHistory:
+    Type: String
+    AllowedPattern: "^targetgroup/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}$"
+  Alb5xxThreshold:
+    Type: Number
+    MinValue: 1
+    Description: Load balancer 5XX responses in 5 minutes at or above which the alarm fires
+  RdsFreeStorageBytesThreshold:
+    Type: Number
+    MinValue: 1
+    Description: Free storage (bytes) of the database instance below which the alarm fires
+  RdsConnectionsThreshold:
+    Type: Number
+    MinValue: 1
+    Description: Database connections above which the alarm fires (the instance class limits the maximum)
+  RdsCpuPercentThreshold:
+    Type: Number
+    MinValue: 1
+    MaxValue: 100
+  RdsFreeableMemoryBytesThreshold:
+    Type: Number
+    MinValue: 1
+  QueueOldestMessageSecondsThreshold:
+    Type: Number
+    MinValue: 60
+    Description: Age (seconds) of the oldest message of the ingestion queue above which the alarm fires
+
+  # Values of other stacks arrive as SSM parameter names (no export or import); the value in
+  # aws/parameters/<env>.json is the parameter name and CloudFormation resolves it at deploy time.
+  AlertsTopicArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: ARN of the alerts topic (SSM name published by the security stack)
+
+# The five mandatory tags travel as stack tags (CloudFormation copies them to the alarms).
+Resources:
+  # ---------------------------------------------------------
+  # Target groups of the application services (dimensions found by tag, see scripts/discover_targets.py)
+  # ---------------------------------------------------------
+  HealthyHostsAddAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-healthy-hosts-add-${EnvType}"
+      AlarmDescription: "The add target group has no healthy pod behind the load balancer"
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      Dimensions:
+        - Name: TargetGroup
+          Value: !Ref TargetGroupAdd
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerDimension
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  HealthyHostsSubAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-healthy-hosts-sub-${EnvType}"
+      AlarmDescription: "The sub target group has no healthy pod behind the load balancer"
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      Dimensions:
+        - Name: TargetGroup
+          Value: !Ref TargetGroupSub
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerDimension
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  HealthyHostsMulAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-healthy-hosts-mul-${EnvType}"
+      AlarmDescription: "The mul target group has no healthy pod behind the load balancer"
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      Dimensions:
+        - Name: TargetGroup
+          Value: !Ref TargetGroupMul
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerDimension
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  HealthyHostsDivAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-healthy-hosts-div-${EnvType}"
+      AlarmDescription: "The div target group has no healthy pod behind the load balancer"
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      Dimensions:
+        - Name: TargetGroup
+          Value: !Ref TargetGroupDiv
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerDimension
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  HealthyHostsHistoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-healthy-hosts-history-${EnvType}"
+      AlarmDescription: "The history target group has no healthy pod behind the load balancer"
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      Dimensions:
+        - Name: TargetGroup
+          Value: !Ref TargetGroupHistory
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerDimension
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  LoadBalancer5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-alb-5xx-${EnvType}"
+      AlarmDescription: "The load balancer itself returned 5XX responses (5 minutes)"
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_ELB_5XX_Count
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref Alb5xxThreshold
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerDimension
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  Target5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-target-5xx-${EnvType}"
+      AlarmDescription: "The pods returned 5XX responses through the load balancer (5 minutes)"
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref Alb5xxThreshold
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerDimension
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  # ---------------------------------------------------------
+  # Database and proxy
+  # ---------------------------------------------------------
+  RdsFreeStorageAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-rds-free-storage-${EnvType}"
+      AlarmDescription: "The database is running out of storage"
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref RdsFreeStorageBytesThreshold
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value:
+            !Sub "rds-${RegionCode}-${Context}-eks-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  RdsConnectionsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-rds-connections-${EnvType}"
+      AlarmDescription: "The database has too many connections"
+      Namespace: AWS/RDS
+      MetricName: DatabaseConnections
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: !Ref RdsConnectionsThreshold
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value:
+            !Sub "rds-${RegionCode}-${Context}-eks-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  RdsCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-rds-cpu-${EnvType}"
+      AlarmDescription: "The database CPU is high for 15 minutes"
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: !Ref RdsCpuPercentThreshold
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value:
+            !Sub "rds-${RegionCode}-${Context}-eks-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  RdsFreeableMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-rds-memory-${EnvType}"
+      AlarmDescription: "The database is low on freeable memory"
+      Namespace: AWS/RDS
+      MetricName: FreeableMemory
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: !Ref RdsFreeableMemoryBytesThreshold
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value:
+            !Sub "rds-${RegionCode}-${Context}-eks-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  ProxyAuthFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-proxy-auth-errors-${EnvType}"
+      AlarmDescription: "Clients failed to authenticate to the database proxy (a rotated credential may not have reached the pods)"
+      Namespace: AWS/RDS
+      MetricName: ClientConnectionsSetupFailedAuth
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: ProxyName
+          Value:
+            !Sub "rdsp-${RegionCode}-${Context}-eks-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  ProxyDatabaseFailuresAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-proxy-db-errors-${EnvType}"
+      AlarmDescription: "The database proxy failed to open connections to the database"
+      Namespace: AWS/RDS
+      MetricName: DatabaseConnectionsSetupFailed
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: ProxyName
+          Value:
+            !Sub "rdsp-${RegionCode}-${Context}-eks-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  # ---------------------------------------------------------
+  # Ingestion queues (the stack storage exports the queue names)
+  # ---------------------------------------------------------
+  DeadLetterQueueAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-ingest-dlq-${EnvType}"
+      AlarmDescription: "A CSV message reached the dead-letter queue: a file failed to process three times"
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: QueueName
+          Value:
+            !Sub "sqs-${RegionCode}-${Context}-eks-ingest-dlq-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  IngestQueueAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-ingest-queue-age-${EnvType}"
+      AlarmDescription: "The oldest CSV message waits too long: the ingestion worker may be down"
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: !Ref QueueOldestMessageSecondsThreshold
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: QueueName
+          Value: !Sub "sqs-${RegionCode}-${Context}-eks-ingest-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn

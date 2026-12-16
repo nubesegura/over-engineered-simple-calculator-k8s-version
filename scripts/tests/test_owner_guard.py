@@ -217,7 +217,7 @@ def test_a_delete_complete_stack_is_not_an_owner(
 def test_real_stacks_file_has_no_terraform_side_so_the_owner_is_cloudformation_or_none(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    real = REPO / "templates" / "stacks.json"
+    real = REPO / "aws" / "templates" / "stacks.json"
     fake = FakeAws(states={"security": STATE_WITH_RESOURCES})
     assert run_detect(monkeypatch, fake, real, capsys) == (0, "owner=none\n")
     assert not [c for c in fake.calls if c[0] == "s3api"]

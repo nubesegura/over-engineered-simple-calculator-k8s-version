@@ -1,12 +1,12 @@
 {{- /*
-Two Ingress objects of one IngressGroup (one ALB):
-  calculator-preflight  group order 10, no authentication, rules only for the method OPTIONS (CORS preflight)
-  calculator-api        group order 20, jwt-validation on every route, any method
-The smaller order is evaluated first, so OPTIONS reaches the pod without a token and every other request must
-carry a valid ID token. jwt-validation is read per Ingress and applies to the rules of that Ingress only
-(controller v3.6.0, pkg/ingress/enhanced_backend_builder.go). The listener default (fixed response 404) is built
-by the controller when no Ingress sets spec.defaultBackend (pkg/ingress/model_build_listener.go).
-Annotations that configure the load balancer or the listeners are "Exclusive": the same text is on both objects.
+Two Ingress objects that share the load balancer of the application. The load balancer belongs to the calculator
+alone: the IngressClass alb-<app> (written by the platform registration) fixes its group, so the objects carry no
+group.name or group.order annotation (the ingress guard refuses both).
+  calculator-a-preflight  no authentication, rules only for the method OPTIONS (CORS preflight)
+  calculator-b-api        jwt-validation on every route, any method
+jwt-validation is read per Ingress and applies to the rules of that Ingress only (controller v3.6.0,
+pkg/ingress/enhanced_backend_builder.go). The listener default (fixed response 404) is built by the controller when no
+Ingress sets spec.defaultBackend.
 */}}
 {{- $ns := include "calc.namespace" . }}
 {{- $region := .Values.region }}
@@ -18,13 +18,12 @@ Annotations that configure the load balancer or the listeners are "Exclusive": t
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: calculator-preflight
+  name: calculator-a-preflight
   namespace: {{ $ns }}
   labels:
-    {{- include "calc.labels" (dict "root" . "name" "calculator-preflight" "component" "ingress") | nindent 4 }}
+    {{- include "calc.labels" (dict "root" . "name" "calculator-a-preflight" "component" "ingress") | nindent 4 }}
   annotations:
     {{- include "calc.albAnnotations" . | nindent 4 }}
-    alb.ingress.kubernetes.io/group.order: {{ .Values.ingress.preflightOrder | quote }}
     {{- range $name, $w := .Values.workloads }}
     {{- if eq $w.kind "http" }}
     alb.ingress.kubernetes.io/conditions.{{ $name }}: {{ list $preflight | toJson | quote }}
@@ -52,13 +51,12 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: calculator-api
+  name: calculator-b-api
   namespace: {{ $ns }}
   labels:
-    {{- include "calc.labels" (dict "root" . "name" "calculator-api" "component" "ingress") | nindent 4 }}
+    {{- include "calc.labels" (dict "root" . "name" "calculator-b-api" "component" "ingress") | nindent 4 }}
   annotations:
     {{- include "calc.albAnnotations" . | nindent 4 }}
-    alb.ingress.kubernetes.io/group.order: {{ .Values.ingress.authOrder | quote }}
     alb.ingress.kubernetes.io/jwt-validation: {{ $jwt | toJson | quote }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}

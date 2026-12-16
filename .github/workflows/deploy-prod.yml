@@ -3,11 +3,12 @@ name: Deploy PROD
 # Production path (QG-001). It runs when the owner merges develop into main (push to main), or by hand from main.
 # Nothing here runs on develop or on a pull request.
 #
-# Gate order: ci -> plan (dry run: change sets with the removal/replacement guard, cluster version check, nothing
-# executed) -> apply. The apply job needs the plan job, so a failed plan (or a missing GitHub environment
-# configuration, which the reusable workflow checks before it touches AWS) stops everything. No approvers exist
+# Gate order: ci -> plan (dry run: contract preflight and change sets with the removal/replacement guard, nothing
+# executed) -> apply. The apply job needs the plan job, so a failed plan stops everything. No approvers exist
 # (single-user organisation): the dry run and the guard are the safety.
-# There is no prod destroy workflow on purpose: destroying prod is a manual action with typed confirmation.
+# Until task M5.2 the apply job stops in its first step, before any credential is used (the prod configuration
+# repository takes a pull request, so a prod release cannot be recorded yet); the plan still runs and is the useful
+# part. The first prod dry run needs a person to read it: a later stack that waits for a stack to create is only a warning. There is no prod destroy workflow on purpose: destroying prod is a manual action with typed confirmation.
 on:
   push:
     branches: [main]
@@ -34,10 +35,6 @@ jobs:
     with:
       environment: prod
       dry_run: true
-    secrets:
-      ROLE_ARN: ${{ secrets.ROLE_ARN }}
-      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
-      SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
 
   apply:
     needs: plan
@@ -46,7 +43,3 @@ jobs:
     with:
       environment: prod
       dry_run: false
-    secrets:
-      ROLE_ARN: ${{ secrets.ROLE_ARN }}
-      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
-      SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}

@@ -1,8 +1,8 @@
 {{- if .Values.migrate.enabled }}
 {{- /*
 Schema migration, once per deployment: the name carries the run id (or the release revision). Connects with the
-master secret directly to the instance; runs with the migrate identity. Not a hook, because the namespace and
-the service account must exist first.
+master secret directly to the instance; runs with the migrate identity. Argo CD PreSync hook, wave 0, after the
+service account (-2) and the network policy (-1); recreated on every sync (BeforeHookCreation).
 */}}
 {{- $m := .Values.migrate }}
 {{- $runId := default (toString .Release.Revision) $m.runId | toString }}
@@ -17,9 +17,12 @@ metadata:
   namespace: {{ include "calc.namespace" . }}
   labels:
     {{- include "calc.labels" (dict "root" . "name" "migrate" "component" "migrate") | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   backoffLimit: 0
-  ttlSecondsAfterFinished: {{ $m.ttlSecondsAfterFinished }}
   activeDeadlineSeconds: {{ $m.activeDeadlineSeconds }}
   template:
     metadata:
@@ -42,6 +45,8 @@ spec:
             {{- include "calc.env" . | nindent 12 }}
             - name: MASTER_SECRET_ARN
               value: {{ required "app.masterSecretArn is required for the migrate job" .Values.app.masterSecretArn | quote }}
+            - name: MIGRATE_DEADLINE_SECONDS
+              value: {{ $m.activeDeadlineSeconds | quote }}
             - name: DB_INSTANCE_HOST
               value: {{ required "app.dbInstanceHost is required for the migrate job" .Values.app.dbInstanceHost | quote }}
           resources:

@@ -1,4 +1,8 @@
-"""Template tests of milestone 1: security, network and registry stacks (YAML load, no AWS)."""
+"""Template tests of the calculator security, network and registry stacks (YAML load, no AWS).
+
+Originally milestone 1 of spec 002; the tests of the platform parts (platform keys, VPC, subnets, node, build and
+bastion groups, flow logs) moved to the platform repository with those resources.
+"""
 
 from __future__ import annotations
 
@@ -11,17 +15,13 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-TEMPLATES = REPO / "templates"
+TEMPLATES = REPO / "aws" / "templates"
 
 # Frozen on purpose: a security group description is replacement-forcing. If this test fails, the edit
 # would replace the group (and everything attached to it). Do not "fix" the test; revert the template.
 FROZEN_SG_DESCRIPTIONS = {
-    "AlbSecurityGroup": "Load balancer: HTTPS and HTTP from the internet, egress to the pods and to the token issuer keys",  # noqa: E501
-    "NodeSecurityGroup": "Nodes and pods: pod port from the load balancer, egress 443, DNS and the database path",
     "DatabaseSecurityGroup": "PostgreSQL: database port only from the proxy, the nodes and the rotation function",
     "ProxySecurityGroup": "RDS Proxy: database port from the nodes, egress to the database only",
-    "CodeBuildSecurityGroup": "Deployment build: no ingress, egress 443 (cluster endpoint, ECR, SSM, S3 through the NAT)",  # noqa: E501
-    "BastionSecurityGroup": "Bastion: no ingress (Session Manager only), egress 443",
     "RotationSecurityGroup": "Rotation function: no ingress, egress 443 and the database",
 }
 
@@ -67,21 +67,17 @@ def security() -> dict[str, Any]:
     return load_cfn("security.yaml")
 
 
-def test_keys_rotate_and_are_enabled(security: dict[str, Any]) -> None:
+def test_the_key_rotates_and_is_enabled(security: dict[str, Any]) -> None:
     keys = resources_of(security, "AWS::KMS::Key")
-    assert len(keys) == 2
-    for key in keys.values():
-        assert key["Properties"]["EnableKeyRotation"] is True
-        assert key["Properties"]["Enabled"] is True
-        assert key["Properties"]["PendingWindowInDays"] == {"Ref": "KmsDeletionWindowDays"}
+    assert list(keys) == ["DataKey"]  # the secrets key of the cluster belongs to the platform
+    assert keys["DataKey"]["Properties"]["EnableKeyRotation"] is True
+    assert keys["DataKey"]["Properties"]["Enabled"] is True
+    assert keys["DataKey"]["Properties"]["PendingWindowInDays"] == {"Ref": "KmsDeletionWindowDays"}
 
 
-def test_aliases_follow_the_naming_convention(security: dict[str, Any]) -> None:
+def test_the_alias_follows_the_naming_convention(security: dict[str, Any]) -> None:
     aliases = {k: v["Properties"]["AliasName"]["Fn::Sub"] for k, v in resources_of(security, "AWS::KMS::Alias").items()}
-    assert aliases == {
-        "DataKeyAlias": "alias/kms-${RegionCode}-${Context}-eks-${EnvType}",
-        "SecretsKeyAlias": "alias/kms-${RegionCode}-${Context}-eks-secrets-${EnvType}",
-    }
+    assert aliases == {"DataKeyAlias": "alias/kms-${RegionCode}-${Context}-eks-${EnvType}"}
 
 
 def test_key_policy_has_the_kms06_administration_statement(security: dict[str, Any]) -> None:
@@ -126,10 +122,15 @@ def test_alerts_topic_is_encrypted_with_the_data_key_and_has_tls_deny(security: 
     assert subscription["Endpoint"] == {"Ref": "SupportEmail"}
 
 
-def test_security_outputs_are_the_contract(security: dict[str, Any]) -> None:
-    assert {"DataKeyAlias", "SecretsKeyAlias", "AlertsTopicArn"} <= set(security["Outputs"])
-    for name in ("DataKeyAlias", "SecretsKeyAlias", "AlertsTopicArn"):
-        assert security["Outputs"][name]["Export"]["Name"] == {"Fn::Sub": f"${{AWS::StackName}}:{name}"}
+def test_security_outputs_are_not_exported_and_are_published_as_parameters(security: dict[str, Any]) -> None:
+    assert set(security["Outputs"]) == {"DataKeyAlias", "DataKeyArn", "AlertsTopicArn"}
+    assert not [name for name, output in security["Outputs"].items() if "Export" in output]
+    published = {r["Properties"]["Name"]["Fn::Sub"] for r in resources_of(security, "AWS::SSM::Parameter").values()}
+    assert published == {
+        "/${Context}-eks/${EnvType}/security/data-key-alias",
+        "/${Context}-eks/${EnvType}/security/data-key-arn",
+        "/${Context}-eks/${EnvType}/security/alerts-topic-arn",
+    }
 
 
 # ---------------------------------------------------------------- network (task 1.3)
@@ -158,12 +159,10 @@ def ingress_rules(network: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     return rules
 
 
-def test_only_the_load_balancer_listens_to_the_internet(network: dict[str, Any]) -> None:
+def test_nothing_in_this_repository_listens_to_the_internet(network: dict[str, Any]) -> None:
+    """The load balancer groups belong to the platform (contract 1.1.0); no rule here opens a port to the world."""
     open_rules = [(n, r) for n, r in ingress_rules(network) if r.get("CidrIp") == "0.0.0.0/0" or "CidrIpv6" in r]
-    assert {(n, r["FromPort"], r["ToPort"]) for n, r in open_rules} == {
-        ("AlbSecurityGroup", 443, 443),
-        ("AlbSecurityGroup", 80, 80),
-    }
+    assert open_rules == []
 
 
 def test_no_ssh_or_wide_ingress(network: dict[str, Any]) -> None:
@@ -184,68 +183,23 @@ def test_every_rule_has_a_description(network: dict[str, Any]) -> None:
             assert rule["Properties"]["Description"], name
 
 
-def test_alb_can_reach_the_token_issuer_keys(network: dict[str, Any]) -> None:
-    egress = resources_of(network, "AWS::EC2::SecurityGroup")["AlbSecurityGroup"]["Properties"]["SecurityGroupEgress"]
-    assert any(r["FromPort"] == 443 and r["CidrIp"] == "0.0.0.0/0" for r in egress)
-
-
 def test_database_is_reachable_only_from_proxy_nodes_and_rotation(network: dict[str, Any]) -> None:
     sources = {
         r["Properties"]["SourceSecurityGroupId"]["Ref"]
         for r in resources_of(network, "AWS::EC2::SecurityGroupIngress").values()
         if r["Properties"]["GroupId"] == {"Ref": "DatabaseSecurityGroup"}
     }
-    assert sources == {"ProxySecurityGroup", "NodeSecurityGroup", "RotationSecurityGroup"}
+    # the node group is the platform's: it arrives as a stack parameter (contract value), never as a group of this stack
+    assert sources == {"ProxySecurityGroup", "NodeSecurityGroupId", "RotationSecurityGroup"}
     assert (
         "SecurityGroupIngress"
         not in resources_of(network, "AWS::EC2::SecurityGroup")["DatabaseSecurityGroup"]["Properties"]
     )
 
 
-def test_subnets_are_tagged_for_load_balancer_discovery_and_not_public(network: dict[str, Any]) -> None:
-    expected = {
-        "PublicSubnetA": "kubernetes.io/role/elb", "PublicSubnetB": "kubernetes.io/role/elb",
-        "PrivateSubnetA": "kubernetes.io/role/internal-elb", "PrivateSubnetB": "kubernetes.io/role/internal-elb",
-    }  # fmt: skip
-    for name, role_tag in expected.items():
-        props = network["Resources"][name]["Properties"]
-        tags = {t["Key"] if isinstance(t["Key"], str) else "cluster": t["Value"] for t in props["Tags"]}
-        assert tags[role_tag] == "1"
-        assert any(
-            isinstance(t["Key"], dict) and "kubernetes.io/cluster/eksc-" in t["Key"]["Fn::Sub"] for t in props["Tags"]
-        )
-        assert props["MapPublicIpOnLaunch"] is False
-        assert "Fn::Cidr" in props["CidrBlock"]["Fn::Select"][1]
-
-
-def test_private_default_route_only_exists_under_the_prod_condition(network: dict[str, Any]) -> None:
-    for name, route in resources_of(network, "AWS::EC2::Route").items():
-        if route["Properties"].get("DestinationCidrBlock") == "0.0.0.0/0" and "NatGatewayId" in route["Properties"]:
-            assert route.get("Condition") == "NatPerAz", name
-    for kind in ("AWS::EC2::NatGateway", "AWS::EC2::EIP"):
-        for name, res in resources_of(network, kind).items():
-            assert name == "NatEip" or res.get("Condition") == "NatPerAz", name
-
-
-def test_flow_logs_are_prod_only_and_no_interface_endpoints(network: dict[str, Any]) -> None:
-    for kind in ("AWS::EC2::FlowLog", "AWS::Logs::LogGroup", "AWS::IAM::Role"):
-        for res in resources_of(network, kind).values():
-            assert res.get("Condition") == "CreateFlowLogs"
-    endpoints = resources_of(network, "AWS::EC2::VPCEndpoint")
-    assert [e["Properties"]["VpcEndpointType"] for e in endpoints.values()] == ["Gateway"]
-    assert network["Resources"]["Vpc"]["Properties"]["EnableDnsSupport"] is True
-    assert network["Resources"]["Vpc"]["Properties"]["EnableDnsHostnames"] is True
-
-
-def test_network_outputs_are_the_contract(network: dict[str, Any]) -> None:
-    contract = [
-        "VpcId", "PublicSubnetA", "PublicSubnetB", "PrivateSubnetA", "PrivateSubnetB", "PublicRouteTableId",
-        "PrivateRouteTableId", "NatEipAllocationId", "AlbSecurityGroupId", "NodeSecurityGroupId",
-        "DatabaseSecurityGroupId", "ProxySecurityGroupId", "CodeBuildSecurityGroupId", "BastionSecurityGroupId",
-        "RotationSecurityGroupId",
-    ]  # fmt: skip
-    for name in contract:
-        assert network["Outputs"][name]["Export"]["Name"] == {"Fn::Sub": f"${{AWS::StackName}}:{name}"}
+def test_network_outputs_are_not_exported_and_are_published_as_parameters(network: dict[str, Any]) -> None:
+    assert set(network["Outputs"]) == {"DatabaseSecurityGroupId", "ProxySecurityGroupId", "RotationSecurityGroupId"}
+    assert not [name for name, output in network["Outputs"].items() if "Export" in output]
 
 
 # ---------------------------------------------------------------- registry (task 1.4)
@@ -276,7 +230,7 @@ def test_lifecycle_keeps_the_last_ten_images(registry: dict[str, Any]) -> None:
     assert '"imageCountMoreThan"' in text["Fn::Sub"]
 
 
-def test_repository_policy_is_pull_only_for_two_roles(registry: dict[str, Any]) -> None:
+def test_repository_policy_is_pull_only_for_the_platform_node_role(registry: dict[str, Any]) -> None:
     policy = resources_of(registry, "AWS::ECR::Repository")["Repository"]["Properties"]["RepositoryPolicyText"]
     (statement,) = policy["Statement"]
     assert statement["Effect"] == "Allow" and statement["Principal"] != "*"
@@ -284,6 +238,5 @@ def test_repository_policy_is_pull_only_for_two_roles(registry: dict[str, Any]) 
         a.startswith("ecr:") and not a.startswith(("ecr:Put", "ecr:Init", "ecr:Upload")) for a in statement["Action"]
     )
     roles = [r["Fn::Sub"] for r in as_list(statement["Condition"]["ArnEquals"]["aws:PrincipalArn"])]
-    assert len(roles) == 2
-    assert any(r.endswith("eks-node-${EnvType}") for r in roles)
-    assert any(r.endswith("eks-deploy-${EnvType}") for r in roles)
+    # the node role comes from the platform contract (cluster/node-role-name); the build project no longer pulls images
+    assert roles == ["arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${PlatformNodeRoleName}"]

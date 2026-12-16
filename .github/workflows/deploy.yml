@@ -1,18 +1,22 @@
 name: Deploy
 
-# Reusable deployment (infrastructure-only subset of task 4.8) for dev and prod. prod runs only from the main branch
-# and only through deploy-prod.yml, which calls this workflow twice: first with dry_run (plan only: change sets with
-# the guard, the cluster version check; nothing is executed), then, if that passed, for real.
-# Deploys the stacks of templates/stacks.json up to and including `storage` with change sets guarded
-# against removals and replacements (scripts/cfn_deploy.py; only the bastion may replace its instance), then
-# runs the CodeBuild deployment project with DEPLOY_COMMAND=addons, builds and pushes the image (linux/arm64,
-# immutable tag, deployed by digest only) and runs the project again with DEPLOY_COMMAND=deploy. The last stack,
-# `alarms`, is deployed after the release: its dimensions (node group, load balancer, target groups) are found by
-# tag once the Helm step has created them (scripts/discover_targets.py), so it follows a recreated cluster.
-# The deployment role has PowerUserAccess: no IAM change.
-#
-# SAM build: the runner has Python 3.14 (setup-python), the runtime of both functions, so `sam build` builds
-# natively and no container is used.
+# Reusable deployment of the calculator for dev and prod (spec 003, task M4.5). prod runs only from the main branch
+# and only through deploy-prod.yml, which calls this workflow twice: first with dry_run (change sets checked, nothing
+# executed), then for real.
+# Order: configuration checks -> AWS account -> contract preflight (inside scripts/cfn_deploy.py: no change set is
+# created without it) -> stacks security through storage (guarded change sets) -> chart values published under
+# /oecalc/<env>/gitops-values/ (frontend and backend load balancer groups of the platform among them) -> image build
+# and push by digest -> job record-release (apps/calculator/release.yaml of the configuration repository, GitHub App
+# token) -> job status-calculator (wait for the load balancer that Argo CD of the platform creates, publish the API
+# backend registration, deploy the alarms stack last).
+# The platform (cluster, network, Argo CD, controller) is deployed by its own repository; nothing here names a platform
+# resource except through the contract parameters /platform/<env>/... (scripts/contract_check.py). AWS access is
+# GitHub OIDC only. Nothing runs helm or kubectl: Argo CD deploys.
+# Variables of the GitHub environment (names only): AWS_REGION, ELB_LOG_DELIVERY_ACCOUNT_ID, COGNITO_USER_POOL_ID,
+# COGNITO_APP_CLIENT_ID, GITOPS_APP_ID, CONFIG_REPOSITORY. Secrets: ROLE_ARN, AWS_ACCOUNT_ID, SUPPORT_EMAIL,
+# GITOPS_APP_PRIVATE_KEY (the last one only for the recording job).
+# The secrets are read here from the GitHub environment of each job (environment: set from the input), so the callers
+# pass none.
 on:
   workflow_call:
     inputs:
@@ -20,23 +24,16 @@ on:
         description: "Target environment: dev or prod (prod only from the main branch)"
         type: string
         required: true
-      ignore_nat_window:
-        description: "Deploy the cluster units even when the NAT gateway may be down (outside 08:00-20:30 Panama; dev only)"
-        type: boolean
-        required: false
-        default: false
       dry_run:
-        description: "Plan only: create and check the change sets and the cluster version, execute nothing (entry gate of prod)"
+        description: "Plan only: create and check the change sets, execute nothing (entry gate of prod)"
         type: boolean
         required: false
         default: false
-    secrets:
-      ROLE_ARN:
-        required: true
-      AWS_ACCOUNT_ID:
-        required: true
-      SUPPORT_EMAIL:
-        required: true
+      load_balancer_wait_minutes:
+        description: "How long the status job waits for the application load balancer to exist (1 to 45)"
+        type: number
+        required: false
+        default: 30
 
 permissions:
   id-token: write # Required for requesting the JWT for AWS OIDC
@@ -44,20 +41,22 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.14"
-  CFN_LINT_VERSION: "1.48.1"
   SAM_CLI_VERSION: "1.158.0"
-  LAST_UNIT: alarms # last stack of templates/stacks.json; it is deployed on its own after the Helm step (--only), the others before (--through storage)
+  THROUGH_UNIT: storage # last stack deployed before the image and the release (--through)
+  LAST_UNIT: alarms # last stack of aws/templates/stacks.json; deployed alone after the load balancer exists (--only)
 
 jobs:
   deploy:
     name: ${{ inputs.dry_run && 'Plan' || 'Deploy' }} ${{ inputs.environment }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
-    timeout-minutes: 120
+    timeout-minutes: 90
     env:
       ENVIRONMENT: ${{ inputs.environment }}
+    outputs:
+      image_digest: ${{ steps.image.outputs.image_digest }}
+      source_commit: ${{ steps.source.outputs.source_commit }}
     steps:
-      # The caller's ref: prod is deployed from main only (the owner merges develop into main).
       - name: Refuse unsupported environments and prod outside main
         env:
           TARGET: ${{ inputs.environment }}
@@ -77,31 +76,54 @@ jobs:
               ;;
           esac
 
+      # Until task M5.2 the recording job refuses prod (the prod configuration repository takes a pull request), so an
+      # apply would deploy the stacks and the image and only then fail. It stops here instead, before any credential is
+      # used. The plan (dry run) is not affected. Remove this step together with the refusal of release_record.py.
+      - name: Refuse prod apply until the prod release record exists (task M5.2)
+        if: ${{ inputs.environment == 'prod' && !inputs.dry_run }}
+        run: |
+          echo "::error::Refuse prod apply: recording a prod release needs a pull request to the prod configuration repository (task M5.2, not built yet). Nothing was deployed."
+          exit 1
+
       - name: Checkout Repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      # The units after rotation need the NAT gateway (nodes pull images); the scheduler turns it off at 22:00.
+      # Offline checks before AWS is touched: the parameter file describes the environment that was asked for, and every
+      # variable and secret the run needs is set (names only are printed).
       - name: Validate environment configuration
         env:
+          REPOSITORY_NAME: ${{ github.event.repository.name }}
           AWS_REGION: ${{ vars.AWS_REGION }}
+          ELB_LOG_DELIVERY_ACCOUNT_ID: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}
+          COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
+          COGNITO_APP_CLIENT_ID: ${{ vars.COGNITO_APP_CLIENT_ID }}
+          GITOPS_APP_ID: ${{ vars.GITOPS_APP_ID }}
+          CONFIG_REPOSITORY: ${{ vars.CONFIG_REPOSITORY }}
           ROLE_ARN_SET: ${{ secrets.ROLE_ARN != '' }}
           AWS_ACCOUNT_ID_SET: ${{ secrets.AWS_ACCOUNT_ID != '' }}
           SUPPORT_EMAIL_SET: ${{ secrets.SUPPORT_EMAIL != '' }}
-          COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
-          COGNITO_APP_CLIENT_ID: ${{ vars.COGNITO_APP_CLIENT_ID }}
-          WAF_ACL_ARN_VAR: ${{ vars.WAF_ACL_ARN }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           missing=0
-          for variable in COGNITO_USER_POOL_ID COGNITO_APP_CLIENT_ID; do
+          file="aws/parameters/${ENVIRONMENT}.json"
+          check() { # name, actual, expected
+            [ "$2" = "$3" ] || { echo "::error::$file: $1 is '$2', expected '$3'"; missing=1; }
+          }
+          check "Parameters.EnvType" "$(jq -r '.Parameters.EnvType // empty' "$file")" "$ENVIRONMENT"
+          check "Parameters.Context" "$(jq -r '.Parameters.Context // empty' "$file")" "oecalc"
+          check "Tags.env-type" "$(jq -r '.Tags["env-type"] // empty' "$file")" "$ENVIRONMENT"
+          check "Tags.repo-name" "$(jq -r '.Tags["repo-name"] // empty' "$file")" "$REPOSITORY_NAME"
+          [ -n "$(jq -r '.Parameters.WebOrigin // empty' "$file")" ] || { echo "::error::WebOrigin is empty in $file"; missing=1; }
+          for variable in AWS_REGION ELB_LOG_DELIVERY_ACCOUNT_ID COGNITO_USER_POOL_ID COGNITO_APP_CLIENT_ID; do
             [ -n "${!variable}" ] || { echo "::error::Variable '$variable' is not set in the '$ENVIRONMENT' GitHub environment"; missing=1; }
           done
-          if [ "$ENVIRONMENT" = "prod" ]; then
-            [ -n "$WAF_ACL_ARN_VAR" ] || { echo "::error::Variable 'WAF_ACL_ARN' is not set in the 'prod' GitHub environment (the chart requires the web ACL in prod)"; missing=1; }
+          if [ "$DRY_RUN" != "true" ]; then
+            for variable in GITOPS_APP_ID CONFIG_REPOSITORY; do
+              [ -n "${!variable}" ] || { echo "::error::Variable '$variable' is not set in the '$ENVIRONMENT' GitHub environment"; missing=1; }
+            done
           fi
-          web_origin=$(jq -r '.Parameters.WebOrigin // empty' "parameters/${ENVIRONMENT}.json")
-          [ -n "$web_origin" ] || { echo "::error::WebOrigin is empty in parameters/${ENVIRONMENT}.json"; missing=1; }
-          echo "WEB_ORIGIN=$web_origin" >> "$GITHUB_ENV"
-          [ -n "$AWS_REGION" ] || { echo "::error::Variable 'AWS_REGION' is not set in the '$ENVIRONMENT' GitHub environment"; missing=1; }
           for secret in ROLE_ARN AWS_ACCOUNT_ID SUPPORT_EMAIL; do
             flag="${secret}_SET"
             [ "${!flag}" = "true" ] || { echo "::error::Secret '$secret' is not set in the '$ENVIRONMENT' GitHub environment"; missing=1; }
@@ -118,13 +140,13 @@ jobs:
       - name: Install tooling (pinned)
         run: |
           python -m pip install --disable-pip-version-check -r scripts/requirements-dev.txt
-          python -m pip install --disable-pip-version-check "cfn-lint==${CFN_LINT_VERSION}" "aws-sam-cli==${SAM_CLI_VERSION}"
+          python -m pip install --disable-pip-version-check "aws-sam-cli==${SAM_CLI_VERSION}"
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ secrets.ROLE_ARN }}
-          role-session-name: gha-deploy-${{ inputs.environment }}-${{ github.run_id }}
+          role-session-name: gha-calculator-deploy-${{ inputs.environment }}-${{ github.run_id }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
 
@@ -139,48 +161,64 @@ jobs:
             exit 1
           fi
 
-      # Fails closed: exit 2 (owned by Terraform), 3 (both) and 4 (unreadable) stop the deployment.
-      - name: NAT window preflight
+      # The SAM artifact bucket belongs to the add-ons baseline; its name is published in this SSM parameter.
+      - name: Read the SAM artifact bucket name
         env:
-          IGNORE_NAT_WINDOW: ${{ inputs.ignore_nat_window }}
+          BUCKET_PARAMETER: /addons/org/sam-artifacts/bucket-name
         run: |
-          flag=""
-          [ "$IGNORE_NAT_WINDOW" = "true" ] && flag="--ignore"
-          python3 scripts/nat_window.py check --env "$ENVIRONMENT" --through "$LAST_UNIT" $flag
+          set -euo pipefail
+          bucket=$(aws ssm get-parameter --name "$BUCKET_PARAMETER" --query Parameter.Value --output text) ||
+            { echo "::error::Cannot read the SSM parameter $BUCKET_PARAMETER (add-ons baseline, role permission ssm:GetParameter)"; exit 1; }
+          [[ "$bucket" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] ||
+            { echo "::error::The SSM parameter $BUCKET_PARAMETER does not hold a bucket name"; exit 1; }
+          echo "SAM_ARTIFACT_BUCKET=$bucket" >> "$GITHUB_ENV"
 
+      # Fails closed: exit 2 (owned by Terraform), 3 (both) and 4 (unreadable) stop the deployment.
       - name: Owner guard (CloudFormation only)
         run: python scripts/iac_owner_guard.py check --tool cloudformation --env "$ENVIRONMENT"
 
       - name: Package the rotation function
         run: python scripts/package_rotation.py
 
-      # Plan only (dry_run): the entry gate of prod. Same guard as the real deployment, nothing is executed. The
-      # alarms stack is not part of it: its dimensions exist only after the release (it keeps its own guard).
-      - name: Check the Kubernetes version (plan only)
-        if: ${{ inputs.dry_run }}
-        run: python scripts/eks_latest_version.py --env "$ENVIRONMENT"
-
-      - name: Dry run of the stacks, change sets without executing (plan only)
-        if: ${{ inputs.dry_run }}
+      # The contract preflight runs inside cfn_deploy.py before every change set (a missing /platform/<env>/ parameter
+      # is named with the platform stack that publishes it). Dry run: always for prod, on request for dev; the alarms
+      # stack is not part of it (its dimensions exist only after the release).
+      - name: Dry run of the stacks, change sets without executing
+        if: ${{ inputs.environment == 'prod' || inputs.dry_run }}
         env:
-          CFN_PARAM_SupportEmail: ${{ secrets.SUPPORT_EMAIL }}
-        run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --through storage --dry-run
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+          CFN_PARAM_ElbLogDeliveryAccountId: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}
+        run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --through "$THROUGH_UNIT" --dry-run
 
-      # Change sets: Remove actions and replacements stop the run before the change set is executed.
       - name: Deploy the stacks (security through storage)
         if: ${{ !inputs.dry_run }}
         env:
-          CFN_PARAM_SupportEmail: ${{ secrets.SUPPORT_EMAIL }}
-        run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --through storage
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+          CFN_PARAM_ElbLogDeliveryAccountId: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}
+        run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --through "$THROUGH_UNIT"
 
-      # Zips scripts/, chart-addons/ (and chart/ when it exists), uploads it under <repo-name>/<env>/ of the SAM
-      # artifact bucket, starts the CodeBuild project with the SHA-256 and waits. A failed build fails the job.
-      - name: Install the cluster add-ons (CodeBuild, command addons)
+      # The chart values: stack outputs plus ingress.securityGroupId (value of
+      # /platform/<env>/apps/calculator/alb-frontend-security-group-id) and ingress.backendSecurityGroupId (value of
+      # .../alb-backend-security-group-id), written under /oecalc/<env>/gitops-values/ for the registration of the platform.
+      - name: Publish the chart values
         if: ${{ !inputs.dry_run }}
-        run: python scripts/run_deploy_build.py run --env "$ENVIRONMENT" --command addons
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
+          COGNITO_APP_CLIENT_ID: ${{ vars.COGNITO_APP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          file="aws/parameters/${ENVIRONMENT}.json"
+          TAG_TEAM_OWNER=$(jq -r '.Tags["team-owner"]' "$file")
+          TAG_PROJECT_NAME=$(jq -r '.Tags["project-name"]' "$file")
+          TAG_APP_NAME=$(jq -r '.Tags["app-name"]' "$file")
+          TAG_REPO_NAME=$(jq -r '.Tags["repo-name"]' "$file")
+          export TAG_TEAM_OWNER TAG_PROJECT_NAME TAG_APP_NAME TAG_REPO_NAME
+          python scripts/gitops_values.py publish --env "$ENVIRONMENT"
 
-      # The image is built the same way as in the CI image job (linux/arm64 under QEMU) and pushed to the ECR
-      # repository of the registry stack with an immutable tag. Only the repository name and the digest are printed.
+      # The image is built as in the CI image job (linux/arm64 under QEMU) and pushed to the ECR repository of this
+      # repository's registry stack with an immutable tag. The base image comes from a public registry by digest; the
+      # build pulls nothing from the platform. Only the repository name and the digest are printed.
       - name: Set up QEMU (arm64)
         if: ${{ !inputs.dry_run }}
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -208,6 +246,7 @@ jobs:
           aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" > /dev/null
 
       - name: Build and push the image (immutable tag, digest)
+        id: image
         if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
@@ -219,58 +258,189 @@ jobs:
           registered=$(aws ecr describe-images --repository-name "$REPOSITORY_NAME" --image-ids "imageTag=${IMAGE_TAG}" \
             --query 'imageDetails[0].imageDigest' --output text)
           [ "$registered" = "$digest" ] || { echo "::error::The registry digest differs from the build digest"; exit 1; }
-          echo "IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "image_digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Image pushed: repository $REPOSITORY_NAME, digest $digest"
           { echo ""; echo "- Image: repository \`$REPOSITORY_NAME\`, digest \`$digest\`"; } >> "$GITHUB_STEP_SUMMARY"
 
-      # The release uses the digest only (never a tag). Values are passed with --pass (read from the environment,
-      # allow-list only, never printed); the build prints the release status and the load balancer address.
-      - name: Deploy the release (CodeBuild, command deploy)
+      # Argo CD reads the chart of this commit through the platform connection, so it must exist in the repository.
+      - name: Check that the chart commit exists in the repository
+        id: source
         if: ${{ !inputs.dry_run }}
         env:
-          RUN_ID: r${{ github.run_id }}
-          COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
-          COGNITO_APP_CLIENT_ID: ${{ vars.COGNITO_APP_CLIENT_ID }}
-          WAF_ACL_ARN: ${{ inputs.environment == 'prod' && vars.WAF_ACL_ARN || '' }} # dev has no web ACL
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Outputs of the storage stack (task 5.1); the queue URL carries the account id, so it is masked
-          INGEST_QUEUE_URL=$(python scripts/cfn_deploy.py output --env "$ENVIRONMENT" --unit storage --key IngestQueueUrl)
-          INGEST_BUCKET=$(python scripts/cfn_deploy.py output --env "$ENVIRONMENT" --unit storage --key IngestBucketName)
-          ACCESS_LOG_BUCKET=$(python scripts/cfn_deploy.py output --env "$ENVIRONMENT" --unit storage --key AlbLogBucketName)
-          echo "::add-mask::$INGEST_QUEUE_URL"
-          echo "::add-mask::$INGEST_BUCKET"
-          echo "::add-mask::$ACCESS_LOG_BUCKET"
-          export INGEST_QUEUE_URL INGEST_BUCKET ACCESS_LOG_BUCKET
-          python scripts/run_deploy_build.py run --env "$ENVIRONMENT" --command deploy \
-            --pass IMAGE_DIGEST --pass RUN_ID --pass WEB_ORIGIN --pass COGNITO_USER_POOL_ID \
-            --pass COGNITO_APP_CLIENT_ID --pass INGEST_QUEUE_URL --pass INGEST_BUCKET \
-            --pass WAF_ACL_ARN --pass ACCESS_LOG_BUCKET
+          commit=$(git rev-parse HEAD)
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Cannot read the commit of the checkout"; exit 1; }
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${commit}" --silent ||
+            { echo "::error::The commit of this run is not in the repository: push it first"; exit 1; }
+          echo "source_commit=$commit" >> "$GITHUB_OUTPUT"
 
-      # Reads the node group, the load balancer and the target groups by tag (the Helm step created them), turns on
-      # the node group metric, builds the reminder text and exports both as CFN_PARAM_* for the next step.
-      - name: Discover the alarm dimensions and build the reminder
+      # The recording job runs without any permission and without this checkout: it gets only the two scripts it needs.
+      - name: Keep the recording scripts for the recording job
         if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tools-${{ inputs.environment }}
+          path: |
+            scripts/release_record.py
+            scripts/redaction.py
+          retention-days: 1
+          if-no-files-found: error
+
+  # Writes apps/calculator/release.yaml of the configuration repository of the environment. One concurrency group per
+  # environment: a waiting run is never cancelled by a newer one of the same group.
+  record-release:
+    name: Record the release (${{ inputs.environment }})
+    if: ${{ !inputs.dry_run }}
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 10
+    permissions: {}
+    concurrency:
+      group: calculator-config-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      # The two uploaded files share one folder, so the artifact root is that folder: tools/release_record.py.
+      - name: Get the recording scripts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tools-${{ inputs.environment }}
+          path: tools
+
+      - name: Check that the GitHub App key is present
+        env:
+          GITOPS_APP_PRIVATE_KEY_SET: ${{ secrets.GITOPS_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$GITOPS_APP_PRIVATE_KEY_SET" != "true" ]; then
+            echo "::error::Secret 'GITOPS_APP_PRIVATE_KEY' is not set in the '$ENVIRONMENT' GitHub environment"
+            exit 1
+          fi
+
+      - name: Mint a token for the configuration repository (one hour)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.CONFIG_REPOSITORY }}
+          permission-contents: write
+
+      - name: Clone the configuration repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.CONFIG_REPOSITORY }}
+          token: ${{ steps.app.outputs.token }}
+          path: config
+          persist-credentials: false
+
+      # prod is refused by the script until task M5.2 adds the pull request (requirement 5.2).
+      - name: Record the release
+        env:
+          GITOPS_TOKEN: ${{ steps.app.outputs.token }}
+          IMAGE_DIGEST: ${{ needs.deploy.outputs.image_digest }}
+          CHART_REVISION: ${{ needs.deploy.outputs.source_commit }}
+        run: python3 tools/release_record.py --env "$ENVIRONMENT" --app calculator --mode release --workdir config
+
+  # Waits for the load balancer that the platform creates from the Ingress of the chart, publishes the API backend
+  # registration (requirement 8.2) and deploys the alarms stack last (its dimensions exist only now).
+  status-calculator:
+    name: Load balancer, registration and alarms (${{ inputs.environment }})
+    if: ${{ !inputs.dry_run }}
+    needs: record-release
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 60
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: scripts/requirements-dev.txt
+
+      - name: Install tooling (pinned)
+        run: python -m pip install --disable-pip-version-check -r scripts/requirements-dev.txt
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-status-${{ inputs.environment }}-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Verify target AWS account
+        env:
+          EXPECTED_ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          ACTUAL_ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::$ACTUAL_ACCOUNT"
+          if [ "$ACTUAL_ACCOUNT" != "$EXPECTED_ACCOUNT" ]; then
+            echo "::error::The credentials do not point to the AWS account configured for the $ENVIRONMENT GitHub environment"
+            exit 1
+          fi
+
+      # If this step times out, nothing was lost: once the owner registered the application in the platform, use
+      # "Re-run failed jobs" on this run. Only this job runs again (no image build); or raise load_balancer_wait_minutes.
+      - name: Publish the API backend registration (waits for the load balancer)
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          LB_WAIT_MINUTES: ${{ inputs.load_balancer_wait_minutes }}
         run: |
           set -euo pipefail
-          cluster=$(python scripts/cfn_deploy.py output --env "$ENVIRONMENT" --unit cluster --key ClusterName)
-          python scripts/discover_targets.py --cluster-name "$cluster" --enable-asg-metrics --github-env "$GITHUB_ENV"
-          python scripts/reminder_message.py --env "$ENVIRONMENT" --cluster-name "$cluster" --github-env "$GITHUB_ENV" > /dev/null
+          if ! [[ "$LB_WAIT_MINUTES" =~ ^[0-9]{1,2}$ ]] || [ "$LB_WAIT_MINUTES" -lt 1 ] || [ "$LB_WAIT_MINUTES" -gt 45 ]; then
+            echo "::error::load_balancer_wait_minutes must be a whole number from 1 to 45"
+            exit 1
+          fi
+          wait_seconds=$((LB_WAIT_MINUTES * 60))
+          file="aws/parameters/${ENVIRONMENT}.json"
+          TAG_TEAM_OWNER=$(jq -r '.Tags["team-owner"]' "$file")
+          TAG_PROJECT_NAME=$(jq -r '.Tags["project-name"]' "$file")
+          TAG_APP_NAME=$(jq -r '.Tags["app-name"]' "$file")
+          TAG_REPO_NAME=$(jq -r '.Tags["repo-name"]' "$file")
+          context=$(jq -r '.Parameters.Context' "$file")
+          export TAG_TEAM_OWNER TAG_PROJECT_NAME TAG_APP_NAME TAG_REPO_NAME
+          python scripts/backend_registry.py publish --env "$ENVIRONMENT" --context "$context" \
+            --repo-name "$TAG_REPO_NAME" --timeout "$wait_seconds"
+
+      - name: Discover the alarm dimensions
+        run: |
+          set -euo pipefail
+          file="aws/parameters/${ENVIRONMENT}.json"
+          repo_name=$(jq -r '.Tags["repo-name"]' "$file")
+          namespace=$(aws ssm get-parameter --name "/platform/${ENVIRONMENT}/apps/calculator/namespace" \
+            --query Parameter.Value --output text)
+          python scripts/discover_targets.py --repo-name "$repo_name" --namespace "$namespace" --wait-seconds 300 \
+            --github-env "$GITHUB_ENV"
+
+      - name: Install the stack tooling
+        run: python -m pip install --disable-pip-version-check "aws-sam-cli==${SAM_CLI_VERSION}"
 
       - name: Deploy the alarms stack
-        if: ${{ !inputs.dry_run }}
-        run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --only "$LAST_UNIT"
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+          CFN_PARAM_ElbLogDeliveryAccountId: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}
+        run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --only "$LAST_UNIT"
 
       - name: Deployment summary
-        if: ${{ success() && !inputs.dry_run }}
+        if: ${{ success() }}
         run: |
           {
             echo ""
             echo "### What the owner does next"
+            echo "- The load balancer address is new: its DNS name and hosted zone id were published again. Run Deploy DEV in shared-resources so Route 53 reads the registration (/oecalc/<env>/api-backends/eks)."
             echo "- Confirm the e-mail subscription of the alerts topic (SNS sends a confirmation message to the SUPPORT_EMAIL address)."
-            if [ "$ENVIRONMENT" = "dev" ]; then
-              echo "- Review the stacks and their tags in the console, then run Destroy DEV in plan mode when finished."
-              echo "- Run Deploy DEV in shared-resources so Route 53 reads the new API backend registration (the deployment published /oecalc/dev/api-backends/eks/dns-name and hosted-zone-id)."
-            fi
-            echo "- The alarms stack sends the alarms, the AWS Health events of EKS and a weekly reminder (first one 7 days after creation) to the same topic."
+            echo "- The alarms stack sends the alarms of the load balancer, the database, the proxy and the queues to the same topic."
           } >> "$GITHUB_STEP_SUMMARY"

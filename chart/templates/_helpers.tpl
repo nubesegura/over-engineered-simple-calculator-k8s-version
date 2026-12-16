@@ -107,41 +107,27 @@ limits:
 {{- end -}}
 
 {{/*
-Annotations of the load balancer. The listener-level ones are "Exclusive" in an IngressGroup (same value on
-every Ingress of the group), so both Ingress objects get the same text from here.
+Annotations of the load balancer that the ingress guard allows. Scheme, TLS policy, load balancer attributes and tags
+come from the IngressClassParams of the platform class, not from the objects. The listener-level ones are
+"Exclusive" in an IngressGroup (same value on every Ingress of the group), so both Ingress objects get the same text
+from here.
 */}}
 {{- define "calc.albAnnotations" -}}
 {{- $v := .Values -}}
-{{- /* Access logs are enabled only when a bucket is given (the log bucket exists once the storage stack is deployed) */ -}}
-{{- $logs := $v.ingress.accessLogs.bucket -}}
 {{- if and $v.ingress.wafRequired (not $v.ingress.wafAclArn) -}}
 {{- fail "ingress.wafAclArn is required in this environment" -}}
 {{- end -}}
-alb.ingress.kubernetes.io/group.name: {{ $v.ingress.groupName | quote }}
-alb.ingress.kubernetes.io/scheme: internet-facing
 alb.ingress.kubernetes.io/target-type: ip
 alb.ingress.kubernetes.io/backend-protocol: HTTPS
 alb.ingress.kubernetes.io/healthcheck-protocol: HTTPS
 alb.ingress.kubernetes.io/healthcheck-path: {{ $v.probes.path | quote }}
 alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
 alb.ingress.kubernetes.io/ssl-redirect: "443"
-alb.ingress.kubernetes.io/ssl-policy: {{ $v.ingress.sslPolicy | quote }}
 alb.ingress.kubernetes.io/certificate-arn: {{ required "ingress.certificateArn is required" $v.ingress.certificateArn | quote }}
-alb.ingress.kubernetes.io/security-groups: {{ required "ingress.securityGroupId is required" $v.ingress.securityGroupId | quote }}
+{{- /* Frontend group (equal to the platform value) then the backend group of the platform: the order the ingress guard accepts */}}
+alb.ingress.kubernetes.io/security-groups: {{ printf "%s,%s" (required "ingress.securityGroupId is required" $v.ingress.securityGroupId) (required "ingress.backendSecurityGroupId is required" $v.ingress.backendSecurityGroupId) | quote }}
 alb.ingress.kubernetes.io/manage-backend-security-group-rules: "false"
-{{- if $logs }}
-alb.ingress.kubernetes.io/load-balancer-attributes: {{ printf "access_logs.s3.enabled=true,access_logs.s3.bucket=%s,access_logs.s3.prefix=%s,routing.http.drop_invalid_header_fields.enabled=true" $logs $v.ingress.accessLogs.prefix | quote }}
-{{- else }}
-alb.ingress.kubernetes.io/load-balancer-attributes: "routing.http.drop_invalid_header_fields.enabled=true"
-{{- end }}
-alb.ingress.kubernetes.io/tags: {{ include "calc.tagsAnnotation" . | quote }}
 {{- if $v.ingress.wafAclArn }}
 alb.ingress.kubernetes.io/wafv2-acl-arn: {{ $v.ingress.wafAclArn | quote }}
 {{- end }}
-{{- end -}}
-
-{{- define "calc.tagsAnnotation" -}}
-{{- $t := .Values.tags -}}
-{{- $env := required "envType is required (dev or prod)" .Values.envType -}}
-{{- printf "team-owner=%s,project-name=%s,app-name=%s,repo-name=%s,env-type=%s" (index $t "team-owner") (index $t "project-name") (index $t "app-name") (index $t "repo-name") $env -}}
 {{- end -}}

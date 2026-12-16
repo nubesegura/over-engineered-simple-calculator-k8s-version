@@ -1,0 +1,27 @@
+{
+  "description": "CloudFormation stacks of this repository in deploy order (application stacks only; the platform stacks are in nubesegura-aws-eks-platform). Read by scripts/cfn_deploy.py and scripts/iac_owner_guard.py. Destroy runs the same list in reverse order. Values of the platform arrive as SSM parameters of the contract /platform/<env>/..., never as exports.",
+  "region": "us-east-2",
+  "repository": "over-engineered-simple-calculator-k8s-version",
+  "environments": {
+    "dev": [
+      {"unit": "security", "stack": "stk-useast2-oecalc-eks-security-dev", "template": "aws/templates/security.yaml", "sam": false},
+      {"unit": "network", "stack": "stk-useast2-oecalc-eks-network-dev", "template": "aws/templates/network.yaml", "sam": false},
+      {"unit": "registry", "stack": "stk-useast2-oecalc-eks-registry-dev", "template": "aws/templates/registry.yaml", "sam": false},
+      {"unit": "database", "stack": "stk-useast2-oecalc-eks-database-dev", "template": "aws/templates/database.yaml", "sam": false},
+      {"unit": "rotation", "stack": "stk-useast2-oecalc-eks-rotation-dev", "template": "aws/templates/rotation.yaml", "sam": true},
+      {"unit": "identity", "stack": "stk-useast2-oecalc-eks-identity-dev", "template": "aws/templates/identity.yaml", "sam": false},
+      {"unit": "storage", "stack": "stk-useast2-oecalc-eks-storage-dev", "template": "aws/templates/storage.yaml", "sam": false},
+      {"unit": "alarms", "stack": "stk-useast2-oecalc-eks-alarms-dev", "template": "aws/templates/alarms.yaml", "sam": false}
+    ],
+    "prod": [
+      {"unit": "security", "stack": "stk-useast2-oecalc-eks-security-prod", "template": "aws/templates/security.yaml", "sam": false},
+      {"unit": "network", "stack": "stk-useast2-oecalc-eks-network-prod", "template": "aws/templates/network.yaml", "sam": false},
+      {"unit": "registry", "stack": "stk-useast2-oecalc-eks-registry-prod", "template": "aws/templates/registry.yaml", "sam": false},
+      {"unit": "database", "stack": "stk-useast2-oecalc-eks-database-prod", "template": "aws/templates/database.yaml", "sam": false},
+      {"unit": "rotation", "stack": "stk-useast2-oecalc-eks-rotation-prod", "template": "aws/templates/rotation.yaml", "sam": true},
+      {"unit": "identity", "stack": "stk-useast2-oecalc-eks-identity-prod", "template": "aws/templates/identity.yaml", "sam": false},
+      {"unit": "storage", "stack": "stk-useast2-oecalc-eks-storage-prod", "template": "aws/templates/storage.yaml", "sam": false},
+      {"unit": "alarms", "stack": "stk-useast2-oecalc-eks-alarms-prod", "template": "aws/templates/alarms.yaml", "sam": false}
+    ]
+  }
+}

@@ -14,7 +14,7 @@ from psycopg import Connection, sql
 logger = logging.getLogger(__name__)
 
 GROUP_ROLE = "calc_app_rw"
-_LOCK_KEY = 7_302_003
+LOCK_KEY = 7_302_003
 _CREATE_TABLE = sql.SQL(
     "CREATE TABLE IF NOT EXISTS schema_migrations ("
     "version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
@@ -29,7 +29,7 @@ def apply_migrations(connection: Connection[Any], directory: Path) -> list[str]:
     for path in sorted(directory.glob("*.sql")):
         with connection.transaction():
             # Serializes concurrent migration jobs until their transaction ends.
-            connection.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK_KEY,))
+            connection.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY,))
             found = connection.execute(
                 "SELECT 1 FROM schema_migrations WHERE version = %s", (path.stem,)
             ).fetchone()

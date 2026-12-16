@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-TEMPLATES = REPO / "templates"
+TEMPLATES = REPO / "aws" / "templates"
 NAT_ON_START_UTC = 13  # 08:00 Panama (UTC-5)
 
 
@@ -53,7 +53,7 @@ def as_list(value: Any) -> list[Any]:
 
 
 def env_parameters(env: str) -> dict[str, str]:
-    data = json.loads((REPO / "parameters" / f"{env}.json").read_text(encoding="utf-8"))
+    data = json.loads((REPO / "aws" / "parameters" / f"{env}.json").read_text(encoding="utf-8"))
     parameters: dict[str, str] = data["Parameters"]
     return parameters
 
@@ -169,11 +169,20 @@ def test_proxy_role_is_scoped_to_the_application_secret(database: dict[str, Any]
     assert wildcards == ["DecryptTheSecretWithTheDataKey"]
 
 
-def test_database_exports_follow_the_pattern(database: dict[str, Any]) -> None:
+def test_database_outputs_are_not_exported_and_the_shared_ones_are_published_as_parameters(
+    database: dict[str, Any],
+) -> None:
     outputs = database["Outputs"]
-    assert {"ProxyEndpoint", "EndpointAddress", "AppSecretArn", "MasterSecretArn"} <= set(outputs)
-    for name, output in outputs.items():
-        assert output["Export"]["Name"] == {"Fn::Sub": f"${{AWS::StackName}}:{name}"}
+    assert {"ProxyEndpoint", "EndpointAddress", "AppSecretArn", "MasterSecretArn", "CursorSecretArn"} <= set(outputs)
+    assert not [name for name, output in outputs.items() if "Export" in output]
+    published = {r["Properties"]["Name"]["Fn::Sub"] for r in of_type(database, "AWS::SSM::Parameter").values()}
+    assert {
+        "/${Context}-eks/${EnvType}/database/app-secret-arn",
+        "/${Context}-eks/${EnvType}/database/master-secret-arn",
+        "/${Context}-eks/${EnvType}/database/cursor-secret-arn",
+        "/${Context}-eks/${EnvType}/database/endpoint-address",
+        "/${Context}-eks/${EnvType}/database/db-name",
+    } == published
 
 
 def test_database_names_follow_the_convention(database: dict[str, Any]) -> None:
@@ -194,10 +203,10 @@ def test_function_runs_in_private_subnets_with_the_rotation_group(rotation: dict
     assert function["Handler"] == "app.lambda_handler"
     assert function["Runtime"] == "python3.14"
     assert function["Architectures"] == ["arm64"]
-    assert function["CodeUri"] == "../src/rotation"
+    assert function["CodeUri"] == "../../src/rotation"
     assert rotation["Resources"]["RotationFunction"]["Metadata"] == {"BuildMethod": "makefile"}
     assert "RotationSecurityGroupId" in json.dumps(function["VpcConfig"]["SecurityGroupIds"])
-    assert "PrivateSubnetA" in json.dumps(function["VpcConfig"]["SubnetIds"])
+    assert "PrivateSubnetIds" in json.dumps(function["VpcConfig"]["SubnetIds"])  # the platform subnets, by contract
     assert "ReservedConcurrentExecutions" not in function
     variables = function["Environment"]["Variables"]
     assert set(variables) == {
@@ -292,7 +301,7 @@ def test_proxy_log_group_is_owned_encrypted_and_created_before_the_proxy(databas
     assert proxy["Properties"]["DBProxyName"]["Fn::Sub"].endswith(props["LogGroupName"]["Fn::Sub"].split("/")[-1])
 
 
-def test_cursor_secret_is_generated_json_encrypted_not_rotated_and_exported(database: dict[str, Any]) -> None:
+def test_cursor_secret_is_generated_json_encrypted_and_not_rotated(database: dict[str, Any]) -> None:
     secret = database["Resources"]["CursorSecret"]["Properties"]
     assert secret["Name"] == {"Fn::Sub": "sm-${RegionCode}-${Context}-eks-cursor-${EnvType}"}
     assert "DataKeyAlias" in json.dumps(secret["KmsKeyId"])

@@ -1,0 +1,229 @@
+"""Record a release of one application in the configuration repository (spec 003, task M4.5; prod: task M5.2).
+
+    python scripts/release_record.py --env dev --app calculator --mode release|disable --workdir <clone>
+
+Inputs from the environment: IMAGE_DIGEST and CHART_REVISION (mode release), GITHUB_RUN_ID (named in the commit
+message), GITOPS_TOKEN (optional; used only through a Git credential helper that reads the variable when Git asks, so
+it is never in a command line, a URL, a log or an error message). The folder `--workdir` is a clone of the
+configuration repository of the environment (`nubesegura-gitops-dev` or `nubesegura-gitops-prod`).
+
+The script writes only `apps/<app>/release.yaml` (image digest, chart commit and the `enabled` flag), makes one commit
+with the trailer `Release-App: <app>` and pushes it (one rebase and retry on a non-fast-forward; a push that fails
+leaves the clone as it was before the commit, so a rerun cannot report success). Mode release sets `enabled: true`;
+mode disable sets `enabled: false` and keeps the rest, which makes Argo CD prune the application (the first step of
+its destroy); with no file there is nothing to disable. Equal values: no commit, exit 0 and the word "unchanged". It
+prints the commit id of the configuration repository as `config-commit <sha>` (and writes `config_commit=<sha>` to
+GITHUB_OUTPUT when set). Every printed line passes the redaction filter.
+
+dev commits directly. prod is refused: the owner decision is a pull request in the prod repository (requirement 5.2),
+which task M5.2 adds; until then this script never writes to prod.
+
+Standard library plus the git command line.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from redaction import redact
+
+ENVIRONMENTS = ("dev", "prod")
+MODES = ("release", "disable")
+APP = re.compile(r"[a-z][a-z0-9-]{1,40}")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+REVISION = re.compile(r"[0-9a-f]{40}")
+RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,40}")
+KEY_LINE = re.compile(r'^(imageDigest|chartRevision): "([^"\n]*)"$|^(enabled): (true|false)$')
+HEADER = (
+    "# Recorded by the deployment pipeline; do not edit by hand.\n"
+    "# The digest and the commit are quoted: an unquoted commit made of digits would be read as a number.\n"
+)
+TOKEN_VARIABLE = "GITOPS_TOKEN"  # noqa: S105 - the name of the variable, not a value
+GITHUB_HOST = "https://github.com"
+CREDENTIAL_HELPER = '!f() { echo "username=x-access-token"; echo "password=${GITOPS_TOKEN}"; }; f'
+COMMIT_IDENTITY = ("-c", "user.name=calculator-deploy", "-c", "user.email=calculator-deploy@users.noreply.github.com")
+NON_FAST_FORWARD = ("non-fast-forward", "fetch first")
+GIT_TIMEOUT_SECONDS = 120
+
+
+class RecordError(Exception):
+    """A refusal or failure; the message never holds a secret."""
+
+
+def scrub(text: str) -> str:
+    token = os.environ.get(TOKEN_VARIABLE, "")
+    if token:
+        text = text.replace(token, "***")
+    return redact(text)
+
+
+def credential_options() -> list[str]:
+    """Reset every inherited helper, then answer with the token for the GitHub host only."""
+    return ["-c", "credential.helper=", "-c", f"credential.{GITHUB_HOST}.helper={CREDENTIAL_HELPER}"]
+
+
+def git(workdir: Path, *args: str, check: bool = True, remote: bool = False) -> subprocess.CompletedProcess[str]:
+    """Run git in the clone. Network commands get the credential helper; no token ever enters the arguments."""
+    command = ["git", "-C", str(workdir)]
+    if remote and os.environ.get(TOKEN_VARIABLE):
+        command += credential_options()
+    command += [*COMMIT_IDENTITY, *args]
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed git arguments
+            command, capture_output=True, text=True, encoding="utf-8", env=env, timeout=GIT_TIMEOUT_SECONDS, check=False
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RecordError(f"git {args[0]} timed out") from exc
+    if check and result.returncode != 0:
+        raise RecordError(f"git {args[0]} failed: {scrub(result.stderr.strip() or result.stdout.strip())}")
+    return result
+
+
+def read_changes(mode: str) -> dict[str, str]:
+    """The values this mode writes, validated before anything changes."""
+    if mode == "disable":
+        return {"enabled": "false"}
+    digest = os.environ.get("IMAGE_DIGEST", "")
+    revision = os.environ.get("CHART_REVISION", "")
+    if not DIGEST.fullmatch(digest):
+        raise RecordError("IMAGE_DIGEST must be sha256: followed by 64 lower-case hex digits")
+    if not REVISION.fullmatch(revision):
+        raise RecordError("CHART_REVISION must be a full commit id of 40 lower-case hex digits")
+    return {"imageDigest": digest, "chartRevision": revision, "enabled": "true"}
+
+
+def check_target(env: str, app: str) -> None:
+    if env != "dev":
+        raise RecordError(
+            "prod is not recorded by this script yet: the prod repository takes a pull request (task M5.2)"
+        )
+    if not APP.fullmatch(app):
+        raise RecordError("the application name has an unexpected format")
+
+
+def check_run_id() -> str:
+    run_id = os.environ.get("GITHUB_RUN_ID", "manual")
+    if not RUN_ID.fullmatch(run_id):
+        raise RecordError("GITHUB_RUN_ID has an unexpected format")
+    return run_id
+
+
+def check_workdir(workdir: Path, app: str) -> str:
+    """The branch to push; refuses a staged change outside apps/<app>/."""
+    if git(workdir, "rev-parse", "--git-dir", check=False).returncode != 0:
+        raise RecordError(f"{workdir.name} is not a Git repository")
+    for name in git(workdir, "diff", "--cached", "--name-only").stdout.splitlines():
+        if not name.startswith(f"apps/{app}/"):
+            raise RecordError(f"a staged change outside apps/{app}/ is not allowed: {name}")
+    branch = git(workdir, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if branch == "HEAD":
+        raise RecordError("the clone is on a detached HEAD")
+    return branch
+
+
+def render(values: dict[str, str]) -> str:
+    lines = [HEADER]
+    for key in ("imageDigest", "chartRevision"):
+        if key in values:
+            lines.append(f'{key}: "{values[key]}"\n')
+    lines.append(f"enabled: {values['enabled']}\n")
+    return "".join(lines)
+
+
+def read_values(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    found = (KEY_LINE.match(line) for line in path.read_text(encoding="utf-8").splitlines())
+    return {(match[1] or match[3]): (match[2] if match[1] else match[4]) for match in found if match}
+
+
+def write_values(workdir: Path, app: str, changes: dict[str, str]) -> Path:
+    path = workdir / "apps" / app / "release.yaml"
+    if path.parent.is_symlink() or path.is_symlink() or (workdir / "apps").is_symlink():
+        raise RecordError(f"apps, apps/{app} and release.yaml must not be symbolic links")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(render({**read_values(path), **changes}), encoding="utf-8", newline="\n")
+    return path
+
+
+def head_commit(workdir: Path) -> str:
+    return git(workdir, "rev-parse", "HEAD").stdout.strip()
+
+
+def push(workdir: Path, branch: str) -> None:
+    refspec = f"HEAD:refs/heads/{branch}"
+    result = git(workdir, "push", "origin", refspec, check=False, remote=True)
+    if result.returncode == 0:
+        return
+    if not any(marker in result.stderr for marker in NON_FAST_FORWARD):
+        raise RecordError(f"git push was rejected: {scrub(result.stderr.strip())}")
+    git(workdir, "fetch", "origin", branch, remote=True)
+    if git(workdir, "rebase", f"origin/{branch}", check=False).returncode != 0:
+        git(workdir, "rebase", "--abort", check=False)
+        raise RecordError("git push failed: the rebase onto the remote branch conflicts")
+    retry = git(workdir, "push", "origin", refspec, check=False, remote=True)
+    if retry.returncode != 0:
+        raise RecordError(f"git push failed after one rebase: {scrub(retry.stderr.strip())}")
+
+
+def announce(commit: str) -> None:
+    print(f"config-commit {commit}")
+    target = os.environ.get("GITHUB_OUTPUT")
+    if target:
+        with open(target, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(f"config_commit={commit}\n")
+
+
+def record(env: str, app: str, mode: str, workdir: Path) -> None:
+    check_target(env, app)
+    changes = read_changes(mode)
+    run_id = check_run_id()
+    branch = check_workdir(workdir, app)
+    relative = f"apps/{app}/release.yaml"
+    if mode == "disable" and not (workdir / relative).is_file():
+        print(f"nothing to disable: {relative} does not exist, no commit")
+        announce(head_commit(workdir))
+        return
+    write_values(workdir, app, changes)
+    git(workdir, "add", "--", relative)
+    if git(workdir, "diff", "--cached", "--quiet", "--", relative, check=False).returncode == 0:
+        print(f"unchanged: {relative} already holds these values, no commit")
+        announce(head_commit(workdir))
+        return
+    subject = f"release {changes['chartRevision'][:7]}" if mode == "release" else "disable the application"
+    before = head_commit(workdir)
+    message = f"Record {subject} of {app} for {env} (run {run_id})\n\nRelease-App: {app}"
+    git(workdir, "commit", "--only", "-m", message, "--", relative)
+    try:
+        push(workdir, branch)
+    except RecordError:
+        git(workdir, "reset", "--soft", before)
+        git(workdir, "reset", "--quiet", "--", relative)
+        raise
+    print(f"recorded {mode} in {relative}")
+    announce(head_commit(workdir))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0] if __doc__ else None)
+    parser.add_argument("--env", required=True, choices=ENVIRONMENTS)
+    parser.add_argument("--app", required=True)
+    parser.add_argument("--mode", required=True, choices=MODES)
+    parser.add_argument("--workdir", required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        record(args.env, args.app, args.mode, args.workdir)
+    except RecordError as exc:
+        print(f"release_record: {scrub(str(exc))}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

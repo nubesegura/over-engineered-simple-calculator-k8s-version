@@ -5,20 +5,16 @@ CLAUDE.md
 CLAUDE.local.md
 .claude/
 
-# Reference material used while building the project
-references/
-
-# SAM / CloudFormation / Helm generated files
-.aws-sam/
-.build/
-*.packaged.yaml
-*.zip
-rds-global-bundle.pem
-db-trust-bundle.pem
-
-# Secrets and state, never versioned
+# Secrets and local environment files, never versioned (only .env.example is)
 .env
 .env.*
+!.env.example
+*.env
+!config.example.env
+.github/workflows-local/*.env
+!.github/workflows-local/config.example.env
+*.pem
+*.key
 *.tfstate
 *.tfstate.*
 
@@ -38,3 +34,15 @@ __pycache__/
 **/.coverage
 htmlcov/
 **/htmlcov/
+
+# SAM / CloudFormation / Helm generated files
+.aws-sam/
+.build/
+*.packaged.yaml
+*.zip
+# Database trust bundle built for the image
+rds-global-bundle.pem
+db-trust-bundle.pem
+
+# Reference material used while building the project
+references/

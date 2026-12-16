@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import cfn_deploy as deploy
+import contract_check
 import pytest
 from conftest import REPO, FakeCli, Reply
 
@@ -14,19 +19,19 @@ TAGS = {
     "team-owner": "nube-segura",
     "project-name": "over-engineered-calculator",
     "app-name": "calc-api",
-    "repo-name": "over-engineered-simple-calculator-aws-eks-version",
+    "repo-name": "over-engineered-simple-calculator-k8s-version",
     "env-type": "dev",
 }
-SCHEDULER_TEMPLATE = """\
+TEMPLATE = """\
 Parameters:
   EnvType:
     Type: String
   Context:
     Type: String
     Default: oecalc
+  VpcId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::VPC::Id>
   SupportEmail:
-    Type: String
-  TagRepoName:
     Type: String
   FunctionTimeoutSeconds:
     Type: Number
@@ -35,61 +40,92 @@ Resources:
   X:
     Type: AWS::SNS::Topic
 """
+STACK = "stk-useast2-oecalc-eks-{unit}-{env}"
 
 
-def change(action: str, resource_type: str, replacement: str | None = None) -> dict[str, Any]:
+def stack_name(unit: str, env: str = "dev") -> str:
+    return STACK.format(unit=unit, env=env)
+
+
+def change(
+    action: str, resource_type: str, replacement: str | None = None, details: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     detail: dict[str, Any] = {"Action": action, "ResourceType": resource_type, "LogicalResourceId": "X"}
     if replacement is not None:
         detail["Replacement"] = replacement
+    if details is not None:
+        detail["Details"] = details
     return {"ResourceChange": detail}
+
+
+class ContractWorld:
+    """The SSM side of the preflight: the platform parameters a platform deployment would have published."""
+
+    def __init__(self, env: str = "dev") -> None:
+        self.values: dict[str, str] = {
+            f"/platform/{env}/{name}": "1.1.0" if name == "contract-version" else env if name == "env-type" else "x"
+            for name in contract_check.CONTRACT_OWNERS
+        }
+
+    def read(self, name: str) -> str | None:
+        return self.values.get(name)
 
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A small repository: security, network, scheduler and bastion (the last two only when enabled)."""
-    (tmp_path / "templates").mkdir()
-    (tmp_path / "parameters").mkdir()
-    for name in ("security", "network", "scheduler", "bastion"):
-        (tmp_path / "templates" / f"{name}.yaml").write_text(SCHEDULER_TEMPLATE, encoding="utf-8")
+    """A small repository: security, network and a SAM unit, with the five tags in both parameter files."""
+    (tmp_path / "aws" / "templates").mkdir(parents=True)
+    (tmp_path / "aws" / "parameters").mkdir()
+    for name in ("security", "network", "rotation"):
+        (tmp_path / "aws" / "templates" / f"{name}.yaml").write_text(TEMPLATE, encoding="utf-8")
 
-    def entry(unit: str, env: str, **extra: Any) -> dict[str, Any]:
+    def entry(unit: str, env: str) -> dict[str, Any]:
         return {
             "unit": unit,
-            "stack": f"stk-useast2-oecalc-eks-{unit}-{env}",
-            "template": f"templates/{unit}.yaml",
-            "sam": unit == "scheduler",
-            **extra,
+            "stack": stack_name(unit, env),
+            "template": f"aws/templates/{unit}.yaml",
+            "sam": unit == "rotation",
         }
 
-    environments = {
-        env: [
-            entry("security", env),
-            entry("network", env),
-            entry("scheduler", env, onlyIf={"parameter": "NatSchedulerEnabled", "equals": "true"}),
-            entry("bastion", env, onlyIf={"parameter": "EnableBastion", "equals": "true"}),
-        ]
-        for env in ("dev", "prod")
-    }
-    (tmp_path / "templates" / "stacks.json").write_text(json.dumps({"environments": environments}), encoding="utf-8")
-    for env, enabled in (("dev", "true"), ("prod", "false")):
+    environments = {env: [entry(unit, env) for unit in ("security", "network", "rotation")] for env in ("dev", "prod")}
+    (tmp_path / "aws" / "templates" / "stacks.json").write_text(
+        json.dumps({"environments": environments}), encoding="utf-8"
+    )
+    for env in ("dev", "prod"):
         config = {
             "Parameters": {
                 "EnvType": env,
                 "Context": "oecalc",
                 "RegionCode": "useast2",
-                "NatSchedulerEnabled": enabled,
-                "EnableBastion": enabled,
+                "VpcId": f"/platform/{env}/network/vpc-id",
             },
             "Tags": {**TAGS, "env-type": env},
         }
-        (tmp_path / "parameters" / f"{env}.json").write_text(json.dumps(config), encoding="utf-8")
+        (tmp_path / "aws" / "parameters" / f"{env}.json").write_text(json.dumps(config), encoding="utf-8")
     monkeypatch.setattr(deploy, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(deploy, "STACKS_FILE", tmp_path / "templates" / "stacks.json")
+    monkeypatch.setattr(deploy, "AWS_DIR", tmp_path / "aws")
+    monkeypatch.setattr(deploy, "STACKS_FILE", tmp_path / "aws" / "templates" / "stacks.json")
     monkeypatch.setattr(deploy, "BUILD_DIR", tmp_path / ".aws-sam")
     monkeypatch.setenv("SUPPORT_EMAIL", "owner@example.invalid")
-    for variable in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_STEP_SUMMARY", "CFN_ALLOW_REPLACEMENT"):
+    for variable in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_STEP_SUMMARY"):
         monkeypatch.delenv(variable, raising=False)
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def contract(monkeypatch: pytest.MonkeyPatch) -> dict[str, ContractWorld]:
+    """The preflight reads the fake platform parameters of the environment (dev and prod both complete)."""
+    worlds = {"dev": ContractWorld("dev"), "prod": ContractWorld("prod")}
+
+    def read(name: str) -> str | None:
+        return worlds["prod" if name.startswith("/platform/prod/") else "dev"].read(name)
+
+    monkeypatch.setattr(deploy, "boto3_reader", lambda *_a, **_k: read)
+    return worlds
+
+
+def deploy_args(env: str, *extra: str) -> list[str]:
+    return ["deploy", "--env", env, "--github-environment", env, *extra]
 
 
 class World:
@@ -107,6 +143,7 @@ class World:
         self.templates: dict[str, dict[str, Any]] = {}
         self.protected: set[str] = set()
         self.delete_fails: set[str] = set()
+        self.created: list[dict[str, Any]] = []
         cli.on("cloudformation describe-stacks", self.describe_stacks)
         cli.on("cloudformation create-change-set", self.create_change_set)
         cli.on("cloudformation describe-change-set", lambda _a: self.change_set)
@@ -120,7 +157,6 @@ class World:
         self.log_groups: list[str] = []
         cli.on("logs describe-log-groups", lambda _a: {"logGroups": [{"logGroupName": n} for n in self.log_groups]})
         cli.on("logs delete-log-group", self.delete_log_group)
-        cli.on("bash scripts/destroy_registry.sh", Reply("Registration removed (2 of 2 parameters existed)."))
         cli.on("sam build", Reply())
         cli.on("sam package", Reply())
 
@@ -147,6 +183,9 @@ class World:
     def create_change_set(self, args: list[str]) -> Reply:
         self.last_type = args[args.index("--change-set-type") + 1]
         self.last_stack = self.stack_of(args)
+        tags = json.loads(Path(args[args.index("--tags") + 1].removeprefix("file://")).read_text("utf-8"))
+        parameters = json.loads(Path(args[args.index("--parameters") + 1].removeprefix("file://")).read_text("utf-8"))
+        self.created.append({"stack": self.last_stack, "tags": tags, "parameters": parameters, "type": self.last_type})
         return Reply({"Id": "cs"})
 
     def execute(self, args: list[str]) -> Reply:
@@ -194,39 +233,202 @@ class World:
         )
 
 
-# --------------------------------------------------------------------------- change set guard
-def test_add_and_in_place_modify_pass() -> None:
-    changes = [change("Add", "AWS::S3::Bucket"), change("Modify", "AWS::Lambda::Function", "False")]
-    assert deploy.guard_changes(changes) == []
+def passing() -> contract_check.PreflightPass:
+    return contract_check.PreflightPass(env="dev", contract_version="1.1.0")
 
 
-def test_remove_is_refused() -> None:
-    assert deploy.guard_changes([change("Remove", "AWS::S3::Bucket")]) == ["Remove AWS::S3::Bucket X"]
+def deploy_one(unit: str = "security", env: str = "dev") -> bool:
+    return deploy.deploy_stack(env, deploy.find_entry(env, unit), "1", "1", passing_for(env))
 
 
-@pytest.mark.parametrize("replacement", ["True", "Conditional"])
+def passing_for(env: str) -> contract_check.PreflightPass:
+    return contract_check.PreflightPass(env=env, contract_version="1.1.0")
+
+
+# --------------------------------------------------------------------------- no change set without the preflight
+@pytest.mark.parametrize("proof", [None, "passed", contract_check.PreflightPass(env="prod", contract_version="1.1.0")])
+def test_a_change_set_is_never_created_without_a_passing_preflight_for_the_environment(
+    repo: Path, cli: FakeCli, proof: Any
+) -> None:
+    World(cli)
+    with pytest.raises(deploy.DeployError, match="no passing contract preflight for dev"):
+        deploy.create_change_set(
+            "dev", stack_name("security"), "cs", "CREATE", repo / "aws" / "templates" / "security.yaml", [], [], proof
+        )
+    assert not cli.called("cloudformation create-change-set")
+
+
+def test_deploy_stack_passes_its_proof_to_the_change_set_creation(repo: Path, cli: FakeCli) -> None:
+    World(cli)
+    with pytest.raises(deploy.DeployError, match="no passing contract preflight for dev"):
+        deploy.deploy_stack("dev", deploy.find_entry("dev", "security"), "1", "1", passing_for("prod"))
+    assert not cli.called("cloudformation create-change-set")
+
+
+def test_a_missing_platform_parameter_stops_the_deployment_before_any_aws_write(
+    repo: Path, cli: FakeCli, contract: dict[str, ContractWorld], capsys: pytest.CaptureFixture[str]
+) -> None:
+    World(cli)
+    del contract["dev"].values["/platform/dev/network/vpc-id"]
+    assert deploy.main(deploy_args("dev")) == 1
+    out = capsys.readouterr().out
+    assert "Platform parameter /platform/dev/network/vpc-id is missing" in out
+    assert "stk-useast2-platform-network-dev" in out
+    assert "no change set was created" in out
+    assert not cli.called("cloudformation create-change-set")
+    assert not cli.called("sam build")
+
+
+def test_the_preflight_compares_the_github_environment(
+    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
+) -> None:
+    World(cli)
+    assert deploy.main(["deploy", "--env", "dev", "--github-environment", "prod"]) == 1
+    assert "Environment tier mismatch" in capsys.readouterr().out
+    assert not cli.called("cloudformation create-change-set")
+
+
+def test_an_unreadable_platform_parameter_prints_only_the_error_code(
+    repo: Path, cli: FakeCli, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    World(cli)
+
+    class DeniedError(Exception):
+        response = {"Error": {"Code": "AccessDeniedException", "Message": "arn:aws:ssm:us-east-2:123456789012:x"}}
+
+    def read(_name: str) -> str | None:
+        raise DeniedError("secret detail 123456789012")
+
+    monkeypatch.setattr(deploy, "boto3_reader", lambda *_a, **_k: read)
+    assert deploy.main(deploy_args("dev")) == 1
+    out = capsys.readouterr().out
+    assert "AccessDeniedException" in out
+    assert "123456789012" not in out and "secret detail" not in out
+    assert not cli.called("cloudformation create-change-set")
+
+
+# --------------------------------------------------------------------------- change set contract check
+def test_add_and_in_place_modify_pass(repo: Path, cli: FakeCli) -> None:
+    world = World(cli)
+    world.change_set = {
+        "Status": "CREATE_COMPLETE",
+        "Changes": [change("Add", "AWS::S3::Bucket"), change("Modify", "AWS::Lambda::Function", "False")],
+    }
+    deploy_one()
+    assert len(cli.called("cloudformation execute-change-set")) == 1
+
+
 @pytest.mark.parametrize(
-    "resource_type",
+    ("bad", "label"),
     [
-        "AWS::RDS::DBInstance",
-        "AWS::EC2::SecurityGroup",
-        "AWS::EKS::Cluster",
-        "AWS::KMS::Key",
-        "AWS::S3::Bucket",
+        (change("Remove", "AWS::S3::Bucket"), "removes X (AWS::S3::Bucket)"),
+        (change("Modify", "AWS::EC2::SecurityGroup", "True"), "replaces X (AWS::EC2::SecurityGroup)"),
+        (change("Modify", "AWS::RDS::DBInstance", "Conditional"), "replaces X (AWS::RDS::DBInstance)"),
+        (
+            change(
+                "Modify",
+                "AWS::EC2::SecurityGroup",
+                "False",
+                [{"ChangeSource": "ParameterReference", "CausingEntity": "VpcId"}],
+            ),
+            "platform contract value behind VpcId",
+        ),
     ],
 )
-def test_replacement_is_refused_for_every_type_by_default(resource_type: str, replacement: str) -> None:
-    violations = deploy.guard_changes([change("Modify", resource_type, replacement)])
-    assert violations == [f"Replace ({replacement}) {resource_type} X"]
+def test_deploy_stops_before_executing_a_remove_a_replacement_or_a_contract_change(
+    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str], bad: dict[str, Any], label: str
+) -> None:
+    world = World(cli)
+    world.change_set = {"Status": "CREATE_COMPLETE", "Changes": [change("Add", "AWS::SNS::Topic"), bad]}
+    assert deploy.main(deploy_args("dev")) == 1
+    out = capsys.readouterr().out
+    assert label in out
+    assert "left for review" in out
+    assert not cli.called("cloudformation execute-change-set")
 
 
-def test_allowlist_is_empty_by_default_and_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert not deploy.REPLACEMENT_ALLOWED_TYPES
-    assert deploy.allowed_replacements(None) == frozenset()
-    monkeypatch.setenv("CFN_ALLOW_REPLACEMENT", "AWS::Lambda::Function, AWS::SNS::Topic")
-    allowed = deploy.allowed_replacements(["AWS::Logs::LogGroup"])
-    assert allowed == {"AWS::Lambda::Function", "AWS::SNS::Topic", "AWS::Logs::LogGroup"}
-    assert deploy.guard_changes([change("Modify", "AWS::SNS::Topic", "True")], allowed) == []
+def test_the_check_reads_the_whole_paginated_change_set(
+    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A removal that is only on the second page must still stop the deployment."""
+    World(cli)
+    pages = [
+        {"Status": "CREATE_COMPLETE", "Changes": [change("Add", "AWS::SNS::Topic")], "NextToken": "t"},
+        {"Status": "CREATE_COMPLETE", "Changes": [change("Remove", "AWS::KMS::Key")]},
+    ]
+    calls: list[list[str]] = []
+
+    def describe(args: list[str]) -> dict[str, Any]:
+        calls.append(args)
+        return pages[1] if "--next-token" in args else pages[0]
+
+    cli.on("cloudformation describe-change-set", describe)
+    with pytest.raises(deploy.DeployError, match="contract check refused"):
+        deploy_one()
+    assert "removes X (AWS::KMS::Key)" in capsys.readouterr().out
+    assert len(calls) == 2
+    assert "--next-token" in calls[1]
+    assert not cli.called("cloudformation execute-change-set")
+
+
+def test_the_checked_result_holds_every_change_and_no_next_token(
+    repo: Path, cli: FakeCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    World(cli)
+    cli.on(
+        "cloudformation describe-change-set",
+        [
+            {"Status": "CREATE_COMPLETE", "Changes": [change("Add", "A")], "NextToken": "t"},
+            {"Status": "CREATE_COMPLETE", "Changes": [change("Add", "B")]},
+        ],
+    )
+    seen: list[Mapping[str, Any]] = []
+    real = contract_check.require_safe_change_set
+
+    def spy(page: Mapping[str, Any], names: frozenset[str]) -> None:
+        seen.append(page)
+        real(page, names)
+
+    monkeypatch.setattr(deploy, "require_safe_change_set", spy)
+    deploy_one()
+    assert [c["ResourceChange"]["ResourceType"] for c in seen[0]["Changes"]] == ["A", "B"]
+    assert not seen[0].get("NextToken")
+    assert seen[0]["Status"] == "CREATE_COMPLETE"
+
+
+def test_the_contract_values_named_by_the_parameter_file_are_passed_to_the_check(
+    repo: Path, cli: FakeCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    World(cli)
+    seen: list[frozenset[str]] = []
+    real = contract_check.require_safe_change_set
+
+    def spy_names(page: Mapping[str, Any], names: frozenset[str]) -> None:
+        seen.append(names)
+        real(page, names)
+
+    monkeypatch.setattr(deploy, "require_safe_change_set", spy_names)
+    deploy_one()
+    assert seen == [frozenset({"VpcId"})]
+
+
+def test_deploy_with_no_changes_executes_nothing(repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]) -> None:
+    world = World(cli, {stack_name("security"): "CREATE_COMPLETE"})
+    world.change_set = {
+        "Status": "FAILED",
+        "StatusReason": "The submitted information didn't contain changes.",
+    }
+    deploy_one()
+    assert "no changes" in capsys.readouterr().out
+    assert cli.called("cloudformation delete-change-set")
+    assert not cli.called("cloudformation execute-change-set")
+
+
+def test_deploy_stops_on_a_failed_change_set(repo: Path, cli: FakeCli) -> None:
+    world = World(cli)
+    world.change_set = {"Status": "FAILED", "StatusReason": "Template format error"}
+    with pytest.raises(deploy.DeployError, match="Template format error"):
+        deploy_one()
 
 
 def test_change_set_name_is_unique_per_attempt_and_valid() -> None:
@@ -236,111 +438,77 @@ def test_change_set_name_is_unique_per_attempt_and_valid() -> None:
 
 
 # --------------------------------------------------------------------------- deploy
-def scheduler_outputs(world: World) -> None:
-    world.outputs["stk-useast2-oecalc-eks-scheduler-dev"] = {"FunctionName": "fnc-useast2-oecalc-eks-nat-dev"}
-
-
-def test_deploy_invokes_up_after_the_scheduler_stack_and_says_so(
+def test_deploy_creates_stacks_in_order_and_runs_sam_for_the_sam_unit(
     repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world = World(cli)
-    scheduler_outputs(world)
-    world.outputs["stk-useast2-oecalc-eks-network-dev"] = {"DefaultSecurityGroupId": "sg-0abc"}
-    cli.on("ec2 describe-security-group-rules", {"SecurityGroupRules": []})
-    cli.on("ec2 create-tags", Reply())
-    cli.on("lambda invoke", Reply("None\n"))
-    assert deploy.main(["deploy", "--env", "dev"]) == 0
-    (invoke,) = cli.called("lambda invoke")
-    assert '"action":"up"' in invoke[invoke.index("--payload") + 1]
-    assert '"wait":true' in invoke[invoke.index("--payload") + 1]
-    created = cli.called("cloudformation create-change-set")
-    scheduler_index = next(i for i, c in enumerate(cli.calls) if c in created and "scheduler" in str(c))
-    assert cli.calls.index(invoke) > scheduler_index
-    out = capsys.readouterr().out
-    assert "the 22:00 schedule will still remove it" in out
-    assert "outside 08:00-22:00" in out
-
-
-def test_up_runs_again_when_the_scheduler_change_set_has_no_changes(repo: Path, cli: FakeCli) -> None:
-    world = World(
-        cli,
-        {f"stk-useast2-oecalc-eks-{u}-dev": "CREATE_COMPLETE" for u in ("security", "network", "scheduler", "bastion")},
-    )
-    scheduler_outputs(world)
-    world.outputs["stk-useast2-oecalc-eks-network-dev"] = {"DefaultSecurityGroupId": "sg-0abc"}
-    world.change_set = {"Status": "FAILED", "StatusReason": "The submitted information didn't contain changes."}
-    cli.on("ec2 describe-security-group-rules", {"SecurityGroupRules": []})
-    cli.on("ec2 create-tags", Reply())
-    cli.on("lambda invoke", Reply("None\n"))
-    assert deploy.main(["deploy", "--env", "dev"]) == 0
-    assert not cli.called("cloudformation execute-change-set")
-    assert deploy.main(["deploy", "--env", "dev"]) == 0  # twice: the function is idempotent, the script just repeats
-    assert len(cli.called("lambda invoke")) == 2
-
-
-def test_prod_deploy_does_not_invoke_the_scheduler(repo: Path, cli: FakeCli) -> None:
-    world = World(cli)
-    world.outputs["stk-useast2-oecalc-eks-network-prod"] = {"DefaultSecurityGroupId": "sg-0abc"}
-    cli.on("ec2 describe-security-group-rules", {"SecurityGroupRules": []})
-    cli.on("ec2 create-tags", Reply())
-    assert deploy.main(["deploy", "--env", "prod"]) == 0
-    assert not cli.called("lambda invoke")
-
-
-def test_a_failing_up_stops_the_deployment(repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]) -> None:
-    world = World(cli)
-    scheduler_outputs(world)
-    world.outputs["stk-useast2-oecalc-eks-network-dev"] = {"DefaultSecurityGroupId": "sg-0abc"}
-    cli.on("ec2 describe-security-group-rules", {"SecurityGroupRules": []})
-    cli.on("ec2 create-tags", Reply())
-    cli.on("lambda invoke", Reply("Unhandled\n"))
-    assert deploy.main(["deploy", "--env", "dev"]) == 1
-    assert "failed with action up" in capsys.readouterr().out
-
-
-def test_deploy_creates_stacks_in_order_and_skips_disabled_units(
-    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
-) -> None:
-    world = World(cli)
-    scheduler_outputs(world)
-    cli.on("lambda invoke", Reply("None\n"))
-    world.outputs["stk-useast2-oecalc-eks-network-dev"] = {"DefaultSecurityGroupId": "sg-0abc"}
-    cli.on(
-        "ec2 describe-security-group-rules",
-        {"SecurityGroupRules": [{"SecurityGroupRuleId": "sgr-1", "IsEgress": True}]},
-    )
-    cli.on("ec2 revoke-security-group-egress", Reply())
-    cli.on("ec2 create-tags", Reply())
-    assert deploy.main(["deploy", "--env", "dev"]) == 0
-    created = [c[c.index("--stack-name") + 1] for c in cli.called("cloudformation create-change-set")]
-    assert created == [
-        "stk-useast2-oecalc-eks-security-dev",
-        "stk-useast2-oecalc-eks-network-dev",
-        "stk-useast2-oecalc-eks-scheduler-dev",
-        "stk-useast2-oecalc-eks-bastion-dev",
-    ]
-    assert len(cli.called("cloudformation execute-change-set")) == 4
+    assert deploy.main(deploy_args("dev")) == 0
+    assert [c["stack"] for c in world.created] == [stack_name(u) for u in ("security", "network", "rotation")]
+    assert len(cli.called("cloudformation execute-change-set")) == 3
     assert [c[1] for c in cli.called("sam")] == ["build", "package"]
-    assert cli.called("ec2 revoke-security-group-egress")
     out = capsys.readouterr().out
+    assert "Platform contract 1.1.0 is complete for dev" in out
     assert "Next step in shared-resources" in out
     assert "owner@example.invalid" not in out
 
 
+@pytest.mark.parametrize("env", ["dev", "prod"])
+def test_every_stack_gets_the_five_mandatory_tags(repo: Path, cli: FakeCli, env: str) -> None:
+    world = World(cli)
+    assert deploy.main(deploy_args(env)) == 0
+    assert len(world.created) == 3
+    for created in world.created:
+        tags = {t["Key"]: t["Value"] for t in created["tags"]}
+        assert set(tags) == set(deploy.MANDATORY_TAGS), created["stack"]
+        assert tags["env-type"] == env
+        assert tags["repo-name"] == TAGS["repo-name"]
+
+
+@pytest.mark.parametrize("missing", list(TAGS))
+def test_a_parameter_file_without_one_of_the_five_tags_is_refused(repo: Path, cli: FakeCli, missing: str) -> None:
+    World(cli)
+    path = repo / "aws" / "parameters" / "dev.json"
+    config = json.loads(path.read_text("utf-8"))
+    del config["Tags"][missing]
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert deploy.main(deploy_args("dev")) == 1
+    assert not cli.called("cloudformation create-change-set")
+
+
+def test_a_tag_with_a_blank_value_or_the_wrong_environment_is_refused(repo: Path) -> None:
+    path = repo / "aws" / "parameters" / "dev.json"
+    config = json.loads(path.read_text("utf-8"))
+    config["Tags"]["team-owner"] = " "
+    path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(deploy.DeployError, match="team-owner"):
+        deploy.load_parameters("dev")
+    config["Tags"]["team-owner"] = "nube-segura"
+    config["Tags"]["env-type"] = "prod"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(deploy.DeployError, match="env-type 'prod': it must be 'dev'"):
+        deploy.load_parameters("dev")
+    path.write_text(json.dumps({"Parameters": {"EnvType": "dev"}}), encoding="utf-8")
+    with pytest.raises(deploy.DeployError, match="no Tags block"):
+        deploy.load_parameters("dev")
+
+
+def test_the_real_parameter_files_carry_the_five_tags() -> None:
+    for env in ("dev", "prod"):
+        tags = deploy.load_parameters(env)["Tags"]
+        assert set(tags) == set(deploy.MANDATORY_TAGS)
+        assert tags["env-type"] == env
+
+
 def test_deploy_through_stops_after_the_named_unit(repo: Path, cli: FakeCli) -> None:
     world = World(cli)
-    scheduler_outputs(world)
-    cli.on("lambda invoke", Reply("None\n"))
-    world.outputs["stk-useast2-oecalc-eks-network-dev"] = {"DefaultSecurityGroupId": "sg-0abc"}
-    cli.on("ec2 describe-security-group-rules", {"SecurityGroupRules": []})
-    cli.on("ec2 create-tags", Reply())
-    assert deploy.main(["deploy", "--env", "dev", "--through", "scheduler"]) == 0
-    created = [c[c.index("--stack-name") + 1] for c in cli.called("cloudformation create-change-set")]
-    assert created == [
-        "stk-useast2-oecalc-eks-security-dev",
-        "stk-useast2-oecalc-eks-network-dev",
-        "stk-useast2-oecalc-eks-scheduler-dev",
-    ]
+    assert deploy.main(deploy_args("dev", "--through", "network")) == 0
+    assert [c["stack"] for c in world.created] == [stack_name("security"), stack_name("network")]
+
+
+def test_deploy_only_deploys_one_unit(repo: Path, cli: FakeCli) -> None:
+    world = World(cli)
+    assert deploy.main(deploy_args("dev", "--only", "network")) == 0
+    assert [c["stack"] for c in world.created] == [stack_name("network")]
 
 
 def test_limit_stacks_only_selects_one_unit_and_rejects_unknown_ones() -> None:
@@ -352,13 +520,13 @@ def test_limit_stacks_only_selects_one_unit_and_rejects_unknown_ones() -> None:
 
 def test_deploy_refuses_through_and_only_together(repo: Path, cli: FakeCli) -> None:
     World(cli)
-    assert deploy.main(["deploy", "--env", "dev", "--through", "storage", "--only", "alarms"]) == 1
+    assert deploy.main(deploy_args("dev", "--through", "network", "--only", "network")) == 1
     assert not cli.called("cloudformation create-change-set")
 
 
 def test_deploy_through_an_unknown_unit_is_an_error(repo: Path, cli: FakeCli) -> None:
     World(cli)
-    assert deploy.main(["deploy", "--env", "dev", "--through", "nope"]) == 1
+    assert deploy.main(deploy_args("dev", "--through", "nope")) == 1
     assert not cli.called("cloudformation create-change-set")
 
 
@@ -368,144 +536,30 @@ def test_limit_stacks_keeps_everything_by_default() -> None:
     assert deploy.limit_stacks(entries, "a") == [{"unit": "a"}]
 
 
-def test_deploy_prod_skips_the_scheduler_and_protects_stacks(repo: Path, cli: FakeCli) -> None:
+def test_a_disabled_unit_is_skipped(repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]) -> None:
     world = World(cli)
-    world.outputs["stk-useast2-oecalc-eks-network-prod"] = {"DefaultSecurityGroupId": "sg-0abc"}
-    cli.on("ec2 describe-security-group-rules", {"SecurityGroupRules": []})
-    cli.on("ec2 create-tags", Reply())
-    assert deploy.main(["deploy", "--env", "prod"]) == 0
-    created = [c[c.index("--stack-name") + 1] for c in cli.called("cloudformation create-change-set")]
-    assert created == ["stk-useast2-oecalc-eks-security-prod", "stk-useast2-oecalc-eks-network-prod"]
-    assert world.protected == set(created)
+    path = repo / "aws" / "templates" / "stacks.json"
+    data = json.loads(path.read_text("utf-8"))
+    data["environments"]["dev"][1]["onlyIf"] = {"parameter": "Wanted", "equals": "true"}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert deploy.main(deploy_args("dev")) == 0
+    assert stack_name("network") not in [c["stack"] for c in world.created]
+    assert "skipped (Wanted is not true)" in capsys.readouterr().out
+
+
+def test_deploy_prod_protects_stacks(repo: Path, cli: FakeCli) -> None:
+    world = World(cli)
+    assert deploy.main(deploy_args("prod")) == 0
+    assert world.protected == {c["stack"] for c in world.created}
 
 
 def test_deploy_updates_existing_stack_and_passes_parameters_and_tags(repo: Path, cli: FakeCli) -> None:
-    world = World(cli, {"stk-useast2-oecalc-eks-security-dev": "CREATE_COMPLETE"})
-    seen: dict[str, Any] = {}
-
-    def create(args: list[str]) -> Reply:
-        if "security" in args[args.index("--stack-name") + 1]:
-            seen["type"] = args[args.index("--change-set-type") + 1]
-            seen["params"] = json.loads(
-                Path(args[args.index("--parameters") + 1].removeprefix("file://")).read_text("utf-8")
-            )
-            seen["tags"] = json.loads(Path(args[args.index("--tags") + 1].removeprefix("file://")).read_text("utf-8"))
-        return world.create_change_set(args)
-
-    cli.on("cloudformation create-change-set", create)
-    entry = deploy.find_entry("dev", "security")
-    deploy.deploy_stack("dev", entry, "1", "1", frozenset())
-    assert seen["type"] == "UPDATE"
-    assert {p["ParameterKey"] for p in seen["params"]} == {
-        "EnvType",
-        "Context",
-        "SupportEmail",
-        "TagRepoName",
-    }
-    assert {t["Key"] for t in seen["tags"]} == set(TAGS)
-
-
-def test_deploy_with_no_changes_executes_nothing(repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]) -> None:
-    world = World(cli, {"stk-useast2-oecalc-eks-security-dev": "CREATE_COMPLETE"})
-    world.change_set = {
-        "Status": "FAILED",
-        "StatusReason": "The submitted information didn't contain changes.",
-    }
-    deploy.deploy_stack("dev", deploy.find_entry("dev", "security"), "1", "1", frozenset())
-    assert "no changes" in capsys.readouterr().out
-    assert cli.called("cloudformation delete-change-set")
-    assert not cli.called("cloudformation execute-change-set")
-
-
-def test_deploy_stops_on_a_failed_change_set(repo: Path, cli: FakeCli) -> None:
-    world = World(cli)
-    world.change_set = {"Status": "FAILED", "StatusReason": "Template format error"}
-    with pytest.raises(deploy.DeployError, match="Template format error"):
-        deploy.deploy_stack("dev", deploy.find_entry("dev", "security"), "1", "1", frozenset())
-
-
-@pytest.mark.parametrize(
-    ("bad", "label"),
-    [
-        (change("Remove", "AWS::S3::Bucket"), "Remove AWS::S3::Bucket"),
-        (change("Modify", "AWS::EC2::SecurityGroup", "True"), "Replace (True) AWS::EC2::SecurityGroup"),
-        (
-            change("Modify", "AWS::RDS::DBInstance", "Conditional"),
-            "Replace (Conditional) AWS::RDS::DBInstance",
-        ),
-    ],
-)
-def test_deploy_stops_before_executing_a_remove_or_replacement(
-    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str], bad: dict[str, Any], label: str
-) -> None:
-    world = World(cli)
-    world.change_set = {"Status": "CREATE_COMPLETE", "Changes": [change("Add", "AWS::SNS::Topic"), bad]}
-    assert deploy.main(["deploy", "--env", "dev"]) == 1
-    assert label in capsys.readouterr().out
-    assert not cli.called("cloudformation execute-change-set")
-
-
-def test_deploy_runs_an_allowlisted_replacement(repo: Path, cli: FakeCli) -> None:
-    world = World(cli)
-    scheduler_outputs(world)
-    cli.on("lambda invoke", Reply("None\n"))
-    world.outputs["stk-useast2-oecalc-eks-network-dev"] = {"DefaultSecurityGroupId": "sg-0abc"}
-    world.change_set = {"Status": "CREATE_COMPLETE", "Changes": [change("Modify", "AWS::SNS::Topic", "True")]}
-    cli.on(
-        "ec2 describe-security-group-rules",
-        {"SecurityGroupRules": [{"SecurityGroupRuleId": "sgr-1", "IsEgress": False}]},
-    )
-    cli.on("ec2 revoke-security-group-ingress", Reply())
-    cli.on("ec2 create-tags", Reply())
-    assert deploy.main(["deploy", "--env", "dev", "--allow-replacement", "AWS::SNS::Topic"]) == 0
-
-
-def test_per_unit_allowlist_applies_only_to_that_unit(repo: Path, cli: FakeCli) -> None:
-    world = World(cli)
-    world.change_set = {"Status": "CREATE_COMPLETE", "Changes": [change("Modify", "AWS::EC2::Instance", "True")]}
-    bastion = {**deploy.find_entry("dev", "bastion"), "allowReplacement": ["AWS::EC2::Instance"]}
-    deploy.deploy_stack("dev", bastion, "1", "1", frozenset())  # allowed for the bastion
-    assert len(cli.called("cloudformation execute-change-set")) == 1
-    with pytest.raises(deploy.DeployError, match="guard refused"):
-        deploy.deploy_stack("dev", deploy.find_entry("dev", "security"), "1", "1", frozenset())
-    assert len(cli.called("cloudformation execute-change-set")) == 1
-
-
-REMOVABLE = ["AWS::Events::Rule", "AWS::SQS::Queue", "AWS::SQS::QueuePolicy"]
-
-
-def test_guard_allows_listed_removals_only() -> None:
-    allowed = frozenset(REMOVABLE)
-    assert deploy.guard_changes([change("Remove", t) for t in REMOVABLE], frozenset(), allowed) == []
-    assert deploy.guard_changes([change("Remove", "AWS::S3::Bucket")], frozenset(), allowed) == [
-        "Remove AWS::S3::Bucket X"
-    ]
-
-
-def test_per_unit_removal_applies_only_to_the_deploy_unit(repo: Path, cli: FakeCli) -> None:
-    world = World(cli)
-    world.change_set = {"Status": "CREATE_COMPLETE", "Changes": [change("Remove", "AWS::SQS::Queue")]}
-    unit = {**deploy.find_entry("dev", "bastion"), "allowRemoval": REMOVABLE}
-    deploy.deploy_stack("dev", unit, "1", "1", frozenset())
-    assert len(cli.called("cloudformation execute-change-set")) == 1
-    with pytest.raises(deploy.DeployError, match="guard refused"):
-        deploy.deploy_stack("dev", deploy.find_entry("dev", "security"), "1", "1", frozenset())
-    assert len(cli.called("cloudformation execute-change-set")) == 1
-
-
-def test_stacks_file_allows_removal_only_for_the_deploy_unit() -> None:
-    data = json.loads((REPO / "templates" / "stacks.json").read_text(encoding="utf-8"))
-    for entries in data["environments"].values():
-        allowed = {e["unit"]: e["allowRemoval"] for e in entries if "allowRemoval" in e}
-        assert allowed == {"deploy": REMOVABLE}
-
-
-def test_stacks_file_allows_only_the_bastion_instance_replacement() -> None:
-    data = json.loads((REPO / "templates" / "stacks.json").read_text(encoding="utf-8"))
-    for entries in data["environments"].values():
-        allowed = {e["unit"]: e["allowReplacement"] for e in entries if "allowReplacement" in e}
-        assert allowed == {"bastion": ["AWS::EC2::Instance"]}
-    assert not deploy.REPLACEMENT_ALLOWED_TYPES
+    world = World(cli, {stack_name("security"): "CREATE_COMPLETE"})
+    deploy_one()
+    created = world.created[0]
+    assert created["type"] == "UPDATE"
+    assert {p["ParameterKey"] for p in created["parameters"]} == {"EnvType", "Context", "VpcId", "SupportEmail"}
+    assert {t["Key"] for t in created["tags"]} == set(TAGS)
 
 
 @pytest.mark.parametrize(
@@ -514,16 +568,16 @@ def test_stacks_file_allows_only_the_bastion_instance_replacement() -> None:
      "UPDATE_ROLLBACK_FAILED", "UPDATE_ROLLBACK_IN_PROGRESS"],
 )  # fmt: skip
 def test_deploy_refuses_a_stack_in_a_bad_state(repo: Path, cli: FakeCli, status: str) -> None:
-    World(cli, {"stk-useast2-oecalc-eks-security-dev": status})
+    World(cli, {stack_name("security"): status})
     with pytest.raises(deploy.DeployError, match=status):
-        deploy.deploy_stack("dev", deploy.find_entry("dev", "security"), "1", "1", frozenset())
+        deploy_one()
     assert not cli.called("cloudformation delete-stack")
 
 
 def test_rolled_back_stack_is_deleted_and_created_again(
     repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    stack = "stk-useast2-oecalc-eks-security-dev"
+    stack = stack_name("security")
     world = World(cli, {stack: "ROLLBACK_COMPLETE"})
     cli.on(
         "cloudformation describe-stack-events",
@@ -537,7 +591,7 @@ def test_rolled_back_stack_is_deleted_and_created_again(
             ]
         },
     )
-    deploy.deploy_stack("dev", deploy.find_entry("dev", "security"), "1", "1", frozenset())
+    deploy_one()
     out = capsys.readouterr().out
     assert "Policy CREATE_FAILED" in out and "123456789012" not in out
     calls = [c[1:3] for c in cli.calls if c[0] == "aws" and c[1] == "cloudformation"]
@@ -546,14 +600,12 @@ def test_rolled_back_stack_is_deleted_and_created_again(
     assert world.statuses[stack] == "CREATE_COMPLETE"
 
 
-def test_rolled_back_stack_that_cannot_be_deleted_stops_with_the_events(
-    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
-) -> None:
-    stack = "stk-useast2-oecalc-eks-security-dev"
+def test_rolled_back_stack_that_cannot_be_deleted_stops_with_the_events(repo: Path, cli: FakeCli) -> None:
+    stack = stack_name("security")
     world = World(cli, {stack: "ROLLBACK_COMPLETE"})
     world.delete_fails.add(stack)
     with pytest.raises(deploy.DeployError, match="DELETE_FAILED"):
-        deploy.deploy_stack("dev", deploy.find_entry("dev", "security"), "1", "1", frozenset())
+        deploy_one()
     assert not cli.called("cloudformation create-change-set")
 
 
@@ -603,30 +655,30 @@ def test_wait_change_set_polls_until_complete(repo: Path, cli: FakeCli) -> None:
     assert page["Status"] == "CREATE_COMPLETE"
 
 
-# --------------------------------------------------------------------------- parameters
-def test_parameters_come_from_the_file_tags_and_environment(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+# --------------------------------------------------------------------------- parameters and SAM
+def test_parameters_come_from_the_file_and_environment(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CFN_PARAM_Context", "other")
     monkeypatch.setenv("CFN_PARAM_", "ignored")
     values = {
         p["ParameterKey"]: p["ParameterValue"]
-        for p in deploy.stack_parameters("dev", repo / "templates" / "security.yaml")
+        for p in deploy.stack_parameters("dev", repo / "aws" / "templates" / "security.yaml")
     }
     assert values == {
         "EnvType": "dev",
         "Context": "other",
+        "VpcId": "/platform/dev/network/vpc-id",
         "SupportEmail": "owner@example.invalid",
-        "TagRepoName": TAGS["repo-name"],
     }
 
 
 def test_a_parameter_without_value_or_default_is_an_error(repo: Path) -> None:
-    (repo / "templates" / "extra.yaml").write_text("Parameters:\n  Nope:\n    Type: String\n", encoding="utf-8")
+    (repo / "aws" / "templates" / "extra.yaml").write_text("Parameters:\n  Nope:\n    Type: String\n", encoding="utf-8")
     with pytest.raises(deploy.DeployError, match="Nope"):
-        deploy.stack_parameters("dev", repo / "templates" / "extra.yaml")
+        deploy.stack_parameters("dev", repo / "aws" / "templates" / "extra.yaml")
 
 
 def test_parameter_file_of_another_environment_is_refused(repo: Path) -> None:
-    path = repo / "parameters" / "dev.json"
+    path = repo / "aws" / "parameters" / "dev.json"
     config = json.loads(path.read_text("utf-8"))
     config["Parameters"]["EnvType"] = "prod"
     path.write_text(json.dumps(config), encoding="utf-8")
@@ -641,30 +693,72 @@ def test_params_command_hides_the_email(repo: Path, capsys: pytest.CaptureFixtur
     assert "owner@example.invalid" not in out
 
 
+def test_params_command_prints_through_the_redaction_filter(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        deploy,
+        "stack_parameters",
+        lambda *_: [{"ParameterKey": "RoleArn", "ParameterValue": "arn:aws:iam::123456789012:role/x"}],
+    )
+    assert deploy.main(["params", "--env", "dev", "--unit", "security"]) == 0
+    out = capsys.readouterr().out
+    assert "123456789012" not in out
+    assert "RoleArn=arn:aws:iam::<account>:role/<name>" in out
+
+
 def test_unknown_unit_and_output_command(repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]) -> None:
     assert deploy.main(["output", "--env", "dev", "--unit", "nope", "--key", "K"]) == 1
-    world = World(cli, {"stk-useast2-oecalc-eks-security-dev": "CREATE_COMPLETE"})
-    world.outputs["stk-useast2-oecalc-eks-security-dev"] = {"K": "value"}
+    world = World(cli, {stack_name("security"): "CREATE_COMPLETE"})
+    world.outputs[stack_name("security")] = {"K": "value"}
     assert deploy.main(["output", "--env", "dev", "--unit", "security", "--key", "K"]) == 0
     assert capsys.readouterr().out.strip().endswith("value")
 
 
-def test_the_real_templates_resolve_with_the_real_parameter_files(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every template written so far gets a value for each parameter it declares, in both environments."""
+def test_every_real_template_gets_a_value_for_each_parameter_it_declares(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the three values that live in GitHub, no parameter of the real templates is left without a value."""
     monkeypatch.setenv("SUPPORT_EMAIL", "owner@example.invalid")
+    monkeypatch.setenv("CFN_PARAM_ElbLogDeliveryAccountId", "000000000000")
+    monkeypatch.setenv("CFN_PARAM_LoadBalancerDimension", "app/x/y")
+    for name in ("Add", "Sub", "Mul", "Div", "History"):
+        monkeypatch.setenv(f"CFN_PARAM_TargetGroup{name}", "targetgroup/x/y")
     for env in ("dev", "prod"):
-        for name in ("security", "network", "registry", "scheduler"):
-            template = REPO / "templates" / f"{name}.yaml"
-            names = {p["ParameterKey"] for p in deploy.stack_parameters(env, template)}
-            assert {"EnvType", "RegionCode"} <= names, (env, name)
+        for entry in deploy.load_stacks(env):
+            values = deploy.stack_parameters(env, REPO / entry["template"])
+            assert {"EnvType", "RegionCode"} <= {p["ParameterKey"] for p in values}, (env, entry["unit"])
 
 
-def test_scheduler_template_parameters_match_the_parameter_files() -> None:
-    declared = deploy.template_parameters(REPO / "templates" / "scheduler.yaml")
-    config = deploy.load_parameters("dev")["Parameters"]
-    for name in ("NatSchedulerEnabled", "NatOffSchedule", "NatOnSchedule", "NatTimeZone", "LogRetentionDays"):
-        assert name in declared
-        assert name in config
+def test_the_deploy_needs_the_two_github_values_it_cannot_read_from_a_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SUPPORT_EMAIL", raising=False)
+    monkeypatch.delenv("CFN_PARAM_ElbLogDeliveryAccountId", raising=False)
+    with pytest.raises(deploy.DeployError, match="SupportEmail"):
+        deploy.stack_parameters("dev", REPO / "aws" / "templates" / "security.yaml")
+    with pytest.raises(deploy.DeployError, match="ElbLogDeliveryAccountId"):
+        deploy.stack_parameters("dev", REPO / "aws" / "templates" / "storage.yaml")
+
+
+def test_the_sam_bucket_comes_from_the_environment_and_goes_to_package(repo: Path, cli: FakeCli) -> None:
+    World(cli)
+    deploy_one("rotation")
+    package = cli.called("sam package")[0]
+    assert package[package.index("--s3-bucket") + 1] == "bckt-test-artifacts"
+    assert package[package.index("--s3-prefix") + 1] == f"{TAGS['repo-name']}/dev"
+    assert package[package.index("--config-file") + 1] == str(repo / "aws" / "samconfig.toml")
+    assert "resolve" not in " ".join(package)
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_an_unset_sam_bucket_fails_closed_before_any_sam_package(
+    repo: Path, cli: FakeCli, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    World(cli)
+    if value is None:
+        monkeypatch.delenv("SAM_ARTIFACT_BUCKET")
+    else:
+        monkeypatch.setenv("SAM_ARTIFACT_BUCKET", value)
+    with pytest.raises(deploy.DeployError, match=r"/addons/org/sam-artifacts/bucket-name"):
+        deploy_one("rotation")
+    assert not cli.called("sam package")
 
 
 # --------------------------------------------------------------------------- destroy
@@ -680,16 +774,28 @@ def repository(physical: str) -> dict[str, Any]:
     }
 
 
+@pytest.fixture
+def scripts_run(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, ...]]:
+    """The scripts of scripts/ that the destroy starts (the registry wait and removal), with their exit code 0."""
+    calls: list[tuple[str, ...]] = []
+
+    def fake(name: str, *arguments: str) -> int:
+        calls.append((name, *arguments))
+        return 0
+
+    monkeypatch.setattr(deploy, "run_script", fake)
+    return calls
+
+
 def deployed_world(cli: FakeCli) -> World:
-    names = ["security", "network", "scheduler"]
-    world = World(cli, {f"stk-useast2-oecalc-eks-{n}-dev": "CREATE_COMPLETE" for n in names})
-    world.outputs["stk-useast2-oecalc-eks-scheduler-dev"] = {"FunctionName": "fnc-useast2-oecalc-eks-nat-dev"}
-    world.resources["stk-useast2-oecalc-eks-security-dev"] = [
+    names = ["security", "network", "rotation"]
+    world = World(cli, {stack_name(n): "CREATE_COMPLETE" for n in names})
+    world.resources[stack_name("security")] = [
         bucket("bckt-useast2-oecalc-eks-ingest-123-dev"),
         repository("ecr-useast2-oecalc-eks-dev"),
     ]
-    world.templates["stk-useast2-oecalc-eks-security-dev"] = {"Resources": {"Repo": {"DeletionPolicy": "Retain"}}}
-    world.protected.add("stk-useast2-oecalc-eks-network-dev")
+    world.templates[stack_name("security")] = {"Resources": {"Repo": {"DeletionPolicy": "Retain"}}}
+    world.protected.add(stack_name("network"))
     emptied = {"bucket": False, "repository": False}
 
     def list_versions(_args: list[str]) -> dict[str, Any]:
@@ -715,12 +821,11 @@ def deployed_world(cli: FakeCli) -> World:
     cli.on("s3api delete-objects", delete_objects)
     cli.on("ecr list-images", list_images)
     cli.on("ecr batch-delete-image", delete_images)
-    cli.on("lambda invoke", Reply("None\n"))
     return world
 
 
 def test_destroy_plan_changes_nothing_and_lists_blockers(
-    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     deployed_world(cli)
     assert deploy.main(["destroy", "--env", "dev", "--mode", "plan"]) == 0
@@ -731,65 +836,139 @@ def test_destroy_plan_changes_nothing_and_lists_blockers(
     assert "repository ecr-useast2-oecalc-eks-dev holds images (emptied by destroy)" in out
     assert "Retained on delete: Repo (Retain)" in out
     assert not cli.called("cloudformation delete-stack")
-    assert not cli.called("lambda invoke")
+    assert scripts_run == []
 
 
-def test_destroy_deletes_in_reverse_order_and_removes_the_nat_first(
-    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
+def test_destroy_waits_for_the_load_balancer_then_deregisters_then_deletes_in_reverse_order(
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world = deployed_world(cli)
+    order: list[str] = []
+
+    def record(name: str, *arguments: str) -> int:
+        order.append(f"script:{arguments[0]}")
+        scripts_run.append((name, *arguments))
+        return 0
+
+    monkeypatch.setattr(deploy, "run_script", record)
+    real_delete = world.delete_stack
+
+    def delete(args: list[str]) -> Reply:
+        order.append(f"delete:{world.stack_of(args)}")
+        return real_delete(args)
+
+    cli.on("cloudformation delete-stack", delete)
     assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
-    deleted = [c[c.index("--stack-name") + 1] for c in cli.called("cloudformation delete-stack")]
-    assert deleted == [f"stk-useast2-oecalc-eks-{n}-dev" for n in ("scheduler", "network", "security")]
-    invoke = cli.called("lambda invoke")[0]
-    assert '"action":"down"' in invoke[invoke.index("--payload") + 1]
-    assert cli.calls.index(invoke) < cli.calls.index(cli.called("cloudformation delete-stack")[0])
+    assert order == [
+        "script:wait-gone",
+        "script:deregister",
+        *(f"delete:{stack_name(n)}" for n in ("rotation", "network", "security")),
+    ]
+    wait = scripts_run[0]
+    assert wait[wait.index("--repo-name") + 1] == TAGS["repo-name"]
+    assert wait[wait.index("--env") + 1] == "dev"
+    assert scripts_run[1][scripts_run[1].index("--context") + 1] == "oecalc"
     assert world.protected == set()
-    assert cli.called("s3api delete-objects")
-    assert cli.called("ecr batch-delete-image")
+    assert cli.called("s3api delete-objects") and cli.called("ecr batch-delete-image")
     assert world.statuses == {}
-    assert "nothing to uninstall, the NAT gateway is not touched" in capsys.readouterr().out
 
 
-def test_destroy_skips_emptying_repositories_with_empty_on_delete(repo: Path, cli: FakeCli) -> None:
+def test_a_load_balancer_that_stays_stops_the_destroy_before_any_stack_is_deleted(
+    repo: Path, cli: FakeCli, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    deployed_world(cli)
+    monkeypatch.setattr(deploy, "run_script", lambda name, *arguments: 1 if arguments[0] == "wait-gone" else 0)
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 1
+    assert "still there" in capsys.readouterr().out
+    assert not cli.called("cloudformation delete-stack")
+    assert not cli.called("s3api delete-objects")
+
+
+def test_a_failed_registration_removal_stops_the_destroy(
+    repo: Path, cli: FakeCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deployed_world(cli)
+    monkeypatch.setattr(deploy, "run_script", lambda name, *arguments: 3 if arguments[0] == "deregister" else 0)
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 1
+    assert not cli.called("cloudformation delete-stack")
+
+
+def test_the_stack_list_of_this_repository_names_only_calculator_stacks() -> None:
+    for env in ("dev", "prod"):
+        entries = deploy.load_stacks(env)
+        assert entries
+        for entry in entries:
+            assert entry["stack"] == stack_name(entry["unit"], env)
+            assert "platform" not in entry["stack"]
+
+
+def test_destroy_plan_and_destroy_list_only_calculator_stacks_even_when_platform_stacks_exist(
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The platform stacks of the same account and environment exist; the destroy neither lists nor deletes them."""
+    platform = [f"stk-useast2-platform-{unit}-dev" for unit in ("network", "cluster", "argocd", "apps", "security")]
     world = deployed_world(cli)
-    world.templates["stk-useast2-oecalc-eks-security-dev"] = {
-        "Resources": {"Repo": {"Properties": {"EmptyOnDelete": True}}}
-    }
+    world.statuses.update({name: "CREATE_COMPLETE" for name in platform})
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "plan"]) == 0
+    plan = capsys.readouterr().out
+    assert all(name not in plan for name in platform)
+    assert "stk-useast2-oecalc-eks-network-dev" in plan
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
+    deleted = [world.stack_of(c) for c in cli.called("cloudformation delete-stack")]
+    assert deleted == [stack_name(n) for n in ("rotation", "network", "security")]
+    assert all(name in world.statuses for name in platform)
+    described = {world.stack_of(c) for c in cli.called("cloudformation describe-stacks")}
+    assert all(name.startswith("stk-useast2-oecalc-eks-") for name in described)
+
+
+def test_the_real_destroy_reads_no_stack_outside_this_repository(
+    cli: FakeCli, scripts_run: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the real stacks.json: every stack the destroy asks about is a calculator stack of the file."""
+    world = World(cli)
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "plan"]) == 0
+    expected = {entry["stack"] for entry in deploy.load_stacks("dev")}
+    described = {world.stack_of(c) for c in cli.called("cloudformation describe-stacks")}
+    assert described == expected
+    assert all(name.startswith("stk-useast2-oecalc-eks-") for name in described)
+
+
+def test_destroy_skips_emptying_repositories_with_empty_on_delete(
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]]
+) -> None:
+    world = deployed_world(cli)
+    world.templates[stack_name("security")] = {"Resources": {"Repo": {"Properties": {"EmptyOnDelete": True}}}}
     assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
     assert not cli.called("ecr batch-delete-image")
 
 
-def test_destroy_with_nothing_deployed_ends_green(repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]) -> None:
+def test_destroy_with_nothing_deployed_ends_green(
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str]
+) -> None:
     World(cli)
     assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
     assert "Nothing is deployed" in capsys.readouterr().out
     assert not cli.called("cloudformation delete-stack")
-    assert not cli.called("lambda invoke")
-
-
-def test_destroy_without_the_scheduler_stack_does_not_need_the_nat_function(repo: Path, cli: FakeCli) -> None:
-    World(cli, {"stk-useast2-oecalc-eks-security-dev": "CREATE_COMPLETE"})
-    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
-    assert not cli.called("lambda invoke")
 
 
 def test_destroy_stops_on_delete_failed_and_shows_the_events(
-    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     world = deployed_world(cli)
-    world.delete_fails.add("stk-useast2-oecalc-eks-network-dev")
+    world.delete_fails.add(stack_name("network"))
     assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 1
     out = capsys.readouterr().out
     assert "Vpc DELETE_FAILED: has dependencies" in out
     assert "ended in DELETE_FAILED" in out
-    deleted = [c[c.index("--stack-name") + 1] for c in cli.called("cloudformation delete-stack")]
-    assert "stk-useast2-oecalc-eks-security-dev" not in deleted
+    deleted = [world.stack_of(c) for c in cli.called("cloudformation delete-stack")]
+    assert stack_name("security") not in deleted
 
 
-def test_destroy_refuses_to_empty_a_bucket_of_another_project(repo: Path, cli: FakeCli) -> None:
+def test_destroy_refuses_to_empty_a_bucket_of_another_project(
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]]
+) -> None:
     world = deployed_world(cli)
-    world.resources["stk-useast2-oecalc-eks-security-dev"] = [bucket("bckt-useast2-oecalc-ecs-ingest-123-dev")]
+    world.resources[stack_name("security")] = [bucket("bckt-useast2-oecalc-ecs-ingest-123-dev")]
     assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 1
     assert not cli.called("s3api delete-objects")
 
@@ -797,13 +976,6 @@ def test_destroy_refuses_to_empty_a_bucket_of_another_project(repo: Path, cli: F
 def test_destroy_is_for_dev_only(repo: Path) -> None:
     with pytest.raises(deploy.DeployError, match="only supported for dev"):
         deploy.command_destroy(type("A", (), {"env": "prod", "mode": "destroy"})())
-
-
-def test_the_nat_function_failure_stops_the_destroy(repo: Path, cli: FakeCli) -> None:
-    deployed_world(cli)
-    cli.on("lambda invoke", Reply("Unhandled\n"))
-    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 1
-    assert not cli.called("cloudformation delete-stack")
 
 
 def test_empty_bucket_stops_on_delete_errors(cli: FakeCli) -> None:
@@ -818,6 +990,64 @@ def test_empty_bucket_returns_zero_when_the_bucket_is_gone(cli: FakeCli) -> None
     assert deploy.empty_bucket("b") == 0
 
 
+PROXY_LOG_GROUP = "/aws/rds/proxy/rdsp-useast2-oecalc-eks-dev"
+
+
+def test_destroy_removes_the_proxy_log_group_after_the_stacks(
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = deployed_world(cli)
+    world.log_groups = [PROXY_LOG_GROUP]
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
+    assert world.log_groups == []
+    order = [c[1:3] for c in cli.calls if c[0] == "aws"]
+    assert order.index(["logs", "delete-log-group"]) > max(
+        i for i, c in enumerate(order) if c == ["cloudformation", "delete-stack"]
+    )
+    assert f"Log group {PROXY_LOG_GROUP}: deleted" in capsys.readouterr().out
+
+
+def test_destroy_deletes_only_the_exact_log_group_name(
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]]
+) -> None:
+    world = World(cli)
+    world.log_groups = [PROXY_LOG_GROUP + "-old", "/aws/rds/proxy/rdsp-useast2-oecalc-eks-prod"]
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
+    assert not cli.called("logs delete-log-group")
+    assert len(world.log_groups) == 2
+
+
+def test_destroy_cleans_the_residue_even_when_no_stack_is_left(
+    repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]]
+) -> None:
+    world = World(cli)
+    world.log_groups = [PROXY_LOG_GROUP]
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
+    assert world.log_groups == []
+
+
+def test_destroy_plan_never_deletes_the_log_group(repo: Path, cli: FakeCli, scripts_run: list[tuple[str, ...]]) -> None:
+    world = deployed_world(cli)
+    world.log_groups = [PROXY_LOG_GROUP]
+    assert deploy.main(["destroy", "--env", "dev", "--mode", "plan"]) == 0
+    assert world.log_groups == [PROXY_LOG_GROUP]
+
+
+def test_run_script_starts_the_named_script_with_this_interpreter(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+
+    def fake_run(command: list[str], **_kwargs: Any) -> Any:
+        seen.append(command)
+        return type("Done", (), {"returncode": 7})()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert deploy.run_script("backend_registry.py", "deregister", "--env", "dev") == 7
+    assert seen[0][0] == sys.executable
+    assert seen[0][1].endswith("scripts/backend_registry.py") or seen[0][1].endswith("scripts\\backend_registry.py")
+    assert seen[0][2:] == ["deregister", "--env", "dev"]
+
+
+# --------------------------------------------------------------------------- summaries
 def test_summary_lists_outputs_and_the_shared_resources_step() -> None:
     lines = deploy.summary_lines("dev", {"stk-a": {"B": "2", "A": "1"}})
     assert lines.index("  - A: 1") < lines.index("  - B: 2")
@@ -844,132 +1074,34 @@ def test_step_summary_redacts_account_ids(tmp_path: Path, monkeypatch: pytest.Mo
     deploy.write_step_summary(["key arn:aws:kms:us-east-2:123456789012:key/abc", "bucket bckt-x-123456789012-dev"])
     text = target.read_text(encoding="utf-8")
     assert "123456789012" not in text
-    assert "arn:aws:kms:us-east-2:***:key/abc" in text
+    assert "arn:aws:kms:us-east-2:<account>:key/<name>" in text
 
 
-PROXY_LOG_GROUP = "/aws/rds/proxy/rdsp-useast2-oecalc-eks-dev"
-
-
-def test_destroy_removes_the_proxy_log_group_after_the_stacks(
-    repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
-) -> None:
-    world = deployed_world(cli)
-    world.log_groups = [PROXY_LOG_GROUP]
-    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
-    assert world.log_groups == []
-    order = [c[1:3] for c in cli.calls if c[0] == "aws"]
-    assert order.index(["logs", "delete-log-group"]) > max(
-        i for i, c in enumerate(order) if c == ["cloudformation", "delete-stack"]
-    )
-    assert f"Log group {PROXY_LOG_GROUP}: deleted" in capsys.readouterr().out
-
-
-def test_destroy_deletes_only_the_exact_log_group_name(repo: Path, cli: FakeCli) -> None:
-    world = World(cli)
-    world.log_groups = [PROXY_LOG_GROUP + "-old", "/aws/rds/proxy/rdsp-useast2-oecalc-eks-prod"]
-    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
-    assert not cli.called("logs delete-log-group")
-    assert len(world.log_groups) == 2
-
-
-def test_destroy_cleans_the_residue_even_when_no_stack_is_left(repo: Path, cli: FakeCli) -> None:
-    world = World(cli)
-    world.log_groups = [PROXY_LOG_GROUP]
-    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
-    assert world.log_groups == []
-
-
-def test_destroy_plan_never_deletes_the_log_group(repo: Path, cli: FakeCli) -> None:
-    world = deployed_world(cli)
-    world.log_groups = [PROXY_LOG_GROUP]
-    assert deploy.main(["destroy", "--env", "dev", "--mode", "plan"]) == 0
-    assert world.log_groups == [PROXY_LOG_GROUP]
-
-
-# --------------------------------------------------------------------------- SourceBucketName
-SOURCE_BUCKET = "aws-sam-cli-managed-default-samclisourcebucket-abc123"
-BUCKET_TEMPLATE = SCHEDULER_TEMPLATE.replace("Resources:", "  SourceBucketName:\n    Type: String\nResources:")
-
-
-def with_bucket_parameter(repo: Path) -> Path:
-    template = repo / "templates" / "security.yaml"
-    template.write_text(BUCKET_TEMPLATE, encoding="utf-8")
-    return template
-
-
-def test_source_bucket_name_is_resolved_from_the_sam_stack(repo: Path, cli: FakeCli) -> None:
-    template = with_bucket_parameter(repo)
-    world = World(cli, {deploy.SAM_STACK: "CREATE_COMPLETE"})
-    world.outputs[deploy.SAM_STACK] = {"SourceBucket": SOURCE_BUCKET}
-    values = {p["ParameterKey"]: p["ParameterValue"] for p in deploy.stack_parameters("dev", template)}
-    assert values["SourceBucketName"] == SOURCE_BUCKET
-
-
-def test_missing_sam_stack_is_a_clear_error(repo: Path, cli: FakeCli) -> None:
-    template = with_bucket_parameter(repo)
-    World(cli)
-    with pytest.raises(deploy.DeployError, match="aws-sam-cli-managed-default does not exist"):
-        deploy.stack_parameters("dev", template)
-
-
-def test_sam_stack_without_the_bucket_output_is_a_clear_error(repo: Path, cli: FakeCli) -> None:
-    template = with_bucket_parameter(repo)
-    World(cli, {deploy.SAM_STACK: "CREATE_COMPLETE"})
-    with pytest.raises(deploy.DeployError, match="no output SourceBucket"):
-        deploy.stack_parameters("dev", template)
-
-
-def test_explicit_override_wins_and_needs_no_aws_call(
-    repo: Path, cli: FakeCli, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    template = with_bucket_parameter(repo)
-    monkeypatch.setenv("CFN_PARAM_SourceBucketName", "my-own-bucket")
-    values = {p["ParameterKey"]: p["ParameterValue"] for p in deploy.stack_parameters("dev", template)}
-    assert values["SourceBucketName"] == "my-own-bucket"
-    assert not cli.calls
-
-
-def test_templates_without_the_parameter_do_not_look_for_the_bucket(repo: Path, cli: FakeCli) -> None:
-    deploy.stack_parameters("dev", repo / "templates" / "network.yaml")
-    assert not cli.calls
-
-
-def test_destroy_forces_the_shutdown_but_the_deployment_up_does_not(repo: Path, cli: FakeCli) -> None:
-    deployed_world(cli)
-    assert deploy.main(["destroy", "--env", "dev", "--mode", "destroy"]) == 0
-    payload = cli.called("lambda invoke")[0]
-    assert json.loads(payload[payload.index("--payload") + 1]) == {"action": "down", "wait": True, "force": True}
-
-
-def test_up_payload_has_no_force(repo: Path, cli: FakeCli) -> None:
-    World(cli, {"stk-useast2-oecalc-eks-scheduler-dev": "CREATE_COMPLETE"}).outputs[
-        "stk-useast2-oecalc-eks-scheduler-dev"
-    ] = {"FunctionName": "f"}
-    cli.on("lambda invoke", Reply("None\n"))
-    deploy.nat_up("stk-useast2-oecalc-eks-scheduler-dev")
-    payload = cli.called("lambda invoke")[0]
-    assert json.loads(payload[payload.index("--payload") + 1]) == {"action": "up", "wait": True}
+def test_deploy_summary_printed_to_the_log_is_redacted(capsys: pytest.CaptureFixture[str]) -> None:
+    deploy.print_redacted(["- role arn:aws:iam::123456789012:role/example"])
+    out = capsys.readouterr().out
+    assert "123456789012" not in out
+    assert "role arn:aws:iam::<account>:role/<name>" in out
 
 
 # --------------------------------------------------------------------------- dry run (entry gate of prod)
 def test_dry_run_checks_every_change_set_and_executes_nothing(repo: Path, cli: FakeCli) -> None:
-    world = World(cli, {"stk-useast2-oecalc-eks-security-prod": "CREATE_COMPLETE"})
-    assert deploy.main(["deploy", "--env", "prod", "--dry-run"]) == 0
-    assert len(cli.called("cloudformation create-change-set")) == 2
+    world = World(cli, {stack_name("security", "prod"): "CREATE_COMPLETE"})
+    assert deploy.main(deploy_args("prod", "--dry-run")) == 0
+    assert len(cli.called("cloudformation create-change-set")) == 3
     assert not cli.called("cloudformation execute-change-set")
     assert not cli.called("cloudformation update-termination-protection")
-    assert not cli.called("ec2 ")  # the default security group is not touched
-    assert len(cli.called("cloudformation delete-change-set")) == 2
-    assert world.statuses == {"stk-useast2-oecalc-eks-security-prod": "CREATE_COMPLETE"}
+    assert len(cli.called("cloudformation delete-change-set")) == 3
+    assert world.statuses == {stack_name("security", "prod"): "CREATE_COMPLETE"}
 
 
 def test_dry_run_still_stops_on_a_removal_or_replacement(
     repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world = World(cli, {"stk-useast2-oecalc-eks-security-prod": "CREATE_COMPLETE"})
+    world = World(cli, {stack_name("security", "prod"): "CREATE_COMPLETE"})
     world.change_set = {"Status": "CREATE_COMPLETE", "Changes": [change("Modify", "AWS::RDS::DBInstance", "True")]}
-    assert deploy.main(["deploy", "--env", "prod", "--dry-run"]) == 1
-    assert "Replace (True) AWS::RDS::DBInstance" in capsys.readouterr().out
+    assert deploy.main(deploy_args("prod", "--dry-run")) == 1
+    assert "replaces X (AWS::RDS::DBInstance)" in capsys.readouterr().out
     assert not cli.called("cloudformation execute-change-set")
     assert cli.called("cloudformation delete-change-set")
 
@@ -978,18 +1110,16 @@ def test_dry_run_of_a_new_environment_leaves_no_empty_stacks_and_tolerates_depen
     repo: Path, cli: FakeCli, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world = World(cli)
-    created: list[str] = []
 
     def create(args: list[str]) -> Reply:
         stack = world.stack_of(args)
-        created.append(stack)
         world.statuses[stack] = "REVIEW_IN_PROGRESS"
         if "network" in stack:
-            world.change_set = {"Status": "FAILED", "StatusReason": "Export stk-security-prod not found"}
+            world.change_set = {"Status": "FAILED", "StatusReason": "parameter /oecalc-eks/prod/x does not exist"}
         return world.create_change_set(args)
 
     cli.on("cloudformation create-change-set", create)
-    assert deploy.main(["deploy", "--env", "prod", "--dry-run"]) == 0
+    assert deploy.main(deploy_args("prod", "--dry-run")) == 0
     out = capsys.readouterr().out
     assert "network-prod: not evaluated in the dry run" in out
     assert world.statuses == {}  # the REVIEW_IN_PROGRESS stacks were deleted
@@ -997,12 +1127,99 @@ def test_dry_run_of_a_new_environment_leaves_no_empty_stacks_and_tolerates_depen
 
 
 def test_dry_run_fails_when_the_first_stack_cannot_be_evaluated(repo: Path, cli: FakeCli) -> None:
-    world = World(cli, {"stk-useast2-oecalc-eks-security-prod": "CREATE_COMPLETE"})
+    world = World(cli, {stack_name("security", "prod"): "CREATE_COMPLETE"})
     world.change_set = {"Status": "FAILED", "StatusReason": "Template format error"}
-    assert deploy.main(["deploy", "--env", "prod", "--dry-run"]) == 1
+    assert deploy.main(deploy_args("prod", "--dry-run")) == 1
 
 
 def test_dry_run_refuses_a_rolled_back_stack_without_deleting_it(repo: Path, cli: FakeCli) -> None:
-    World(cli, {"stk-useast2-oecalc-eks-security-prod": "ROLLBACK_COMPLETE"})
-    assert deploy.main(["deploy", "--env", "prod", "--dry-run"]) == 1
+    World(cli, {stack_name("security", "prod"): "ROLLBACK_COMPLETE"})
+    assert deploy.main(deploy_args("prod", "--dry-run")) == 1
     assert not cli.called("cloudformation delete-stack")
+
+
+# --------------------------------------------------------------------------- review fixes
+def _dry_run_with_a_new_first_stack(cli: FakeCli, failure: dict[str, Any] | None, refuse: bool) -> int:
+    """Dry run of prod where the security stack exists, `network` is new and a later change set misbehaves."""
+    world = World(cli)
+
+    def create(args: list[str]) -> Reply:
+        stack = world.stack_of(args)
+        world.statuses[stack] = "REVIEW_IN_PROGRESS"
+        if "network" in stack and failure is not None:
+            world.change_set = failure
+        elif refuse and "network" not in stack:
+            world.change_set = {"Status": "CREATE_COMPLETE", "Changes": [change("Remove", "AWS::KMS::Key")]}
+        else:
+            world.change_set = {"Status": "CREATE_COMPLETE", "Changes": [change("Add", "AWS::SNS::Topic")]}
+        return world.create_change_set(args)
+
+    cli.on("cloudformation create-change-set", create)
+    return deploy.main(deploy_args("prod", "--dry-run"))
+
+
+def test_dry_run_does_not_tolerate_a_template_error_after_a_new_stack(repo: Path, cli: FakeCli) -> None:
+    failure = {"Status": "FAILED", "StatusReason": "Template format error: unresolved tag"}
+    assert _dry_run_with_a_new_first_stack(cli, failure, refuse=False) == 1
+
+
+def test_dry_run_tolerates_a_missing_export_after_a_new_stack(repo: Path, cli: FakeCli) -> None:
+    failure = {"Status": "FAILED", "StatusReason": "No export named oecalc-x found"}
+    assert _dry_run_with_a_new_first_stack(cli, failure, refuse=False) == 0
+
+
+def test_a_contract_refusal_is_a_typed_error_that_the_dry_run_never_tolerates(repo: Path, cli: FakeCli) -> None:
+    assert issubclass(deploy.ContractRefused, deploy.DeployError)
+    assert _dry_run_with_a_new_first_stack(cli, None, refuse=True) == 1
+
+
+def test_a_contract_refusal_does_not_depend_on_the_wording_of_the_message(
+    repo: Path, cli: FakeCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_page: dict[str, Any], _env: str) -> None:
+        raise deploy.ContractRefused("reworded")
+
+    monkeypatch.setattr(deploy, "contract_check_change_set", refuse)
+    World(cli, {stack_name("security", "prod"): "CREATE_COMPLETE"})
+    assert deploy.main(deploy_args("prod", "--dry-run")) == 1
+
+
+def test_bucket_and_repository_reads_treat_only_a_missing_resource_as_empty(cli: FakeCli) -> None:
+    cli.on("s3api list-object-versions", Reply(returncode=254, stderr="An error occurred (NoSuchBucket)"))
+    cli.on("ecr list-images", Reply(returncode=254, stderr="RepositoryNotFoundException"))
+    assert deploy.bucket_has_objects("b") is False
+    assert deploy.repository_has_images("r") is False
+    assert deploy.empty_repository("r") == 0
+
+
+def test_an_access_denied_read_is_an_error_not_an_empty_bucket_or_repository(cli: FakeCli) -> None:
+    denied = Reply(returncode=254, stderr="An error occurred (AccessDenied) when calling ListObjectVersions")
+    cli.on("s3api list-object-versions", denied)
+    cli.on("ecr list-images", Reply(returncode=254, stderr="An error occurred (AccessDeniedException)"))
+    reads: list[tuple[Callable[[str], object], str]] = [
+        (deploy.empty_bucket, "b"),
+        (deploy.bucket_has_objects, "b"),
+        (deploy.repository_has_images, "r"),
+        (deploy.empty_repository, "r"),
+    ]
+    for read, name in reads:
+        with pytest.raises(deploy.DeployError, match="Access"):
+            read(name)
+
+
+def test_wait_change_set_gives_up_after_its_deadline(cli: FakeCli, monkeypatch: pytest.MonkeyPatch) -> None:
+    cli.on("cloudformation describe-change-set", {"Status": "CREATE_PENDING"})
+    clock = iter(range(0, 10**6, deploy.CHANGE_SET_TIMEOUT_SECONDS // 2))
+    monkeypatch.setattr(time, "monotonic", lambda: float(next(clock)))
+    with pytest.raises(deploy.DeployError, match="timed out waiting for the change set"):
+        deploy.wait_change_set("s", "c")
+
+
+def test_a_command_that_hangs_is_stopped_with_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def hang(command: list[str], **kwargs: Any) -> None:
+        assert kwargs["timeout"] > 0
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", hang)
+    with pytest.raises(deploy.DeployError, match="timed out"):
+        deploy.run(["aws", "cloudformation", "describe-stacks"])

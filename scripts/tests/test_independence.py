@@ -85,7 +85,7 @@ def foreign_repository_references(root: Path) -> list[str]:
 
 
 def project_stacks(root: Path, env: str) -> set[str]:
-    data = json.loads((root / "templates" / "stacks.json").read_text(encoding="utf-8"))
+    data = json.loads((root / "aws" / "templates" / "stacks.json").read_text(encoding="utf-8"))
     return {entry["stack"] for entry in data["environments"][env]}
 
 
@@ -120,7 +120,7 @@ def cross_stack_imports(stacks: set[str], region: str = "us-east-2", profile: st
 
 
 def test_templates_do_not_import_or_name_ecs_or_sls_stacks() -> None:
-    assert foreign_names_in_templates(REPO / "templates") == []
+    assert foreign_names_in_templates(REPO / "aws" / "templates") == []
 
 
 def test_workflows_and_scripts_do_not_refer_to_the_ecs_or_sls_repositories() -> None:

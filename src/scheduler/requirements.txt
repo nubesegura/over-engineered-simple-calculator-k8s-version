@@ -1,2 +1,0 @@
-# Runtime dependencies of the NAT scheduler: none.
-# boto3 and botocore are provided by the AWS Lambda Python runtime.

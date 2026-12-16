@@ -23,7 +23,7 @@ tags:
   team-owner: nube-segura
   project-name: over-engineered-calculator
   app-name: calc-api
-  repo-name: over-engineered-simple-calculator-aws-eks-version
+  repo-name: over-engineered-simple-calculator-k8s-version
 
 # Plain (non-secret) settings of the application; the secrets are read by the pods with their pod identity
 app:
@@ -90,17 +90,19 @@ replicaCount: 1
 
 # One HorizontalPodAutoscaler per HTTP workload (never the worker): scales on CPU use against the CPU request.
 # enabled=false returns to fixed replicas (replicaCount) and the Deployments set `replicas` again.
+# The ResourceQuota and the LimitRange of the namespace belong to the platform registration (pods 20, requests 1500m and
+# 2560Mi, limits 4000m and 5120Mi); a test sums the workloads at maxReplicas plus one surge pod each against them.
 autoscaling:
   enabled: true
   cpuTargetUtilization: 50
-  maxReplicas: 4
+  maxReplicas: 2
   scaleDownStabilizationSeconds: 300
 
 # Requests and limits by profile; environments override only the numbers that differ.
 resourceProfiles:
   calc:
-    requests: {cpu: 250m, memory: 128Mi}
-    limits: {cpu: 500m, memory: 256Mi}
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 200m, memory: 256Mi}
   history:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {cpu: 250m, memory: 256Mi}
@@ -163,47 +165,26 @@ workloads:
     replicas: 1
     egress: [dns, database, aws, podIdentity]
 
-# Schema migration job. One Job per deployment: the name carries runId (the deployment passes its run number)
-# or, when empty, the release revision. It is not a hook: it needs the namespace and the service account.
+# Schema migration job. The name carries runId or, when empty, the release revision. Under Argo CD runId is not passed:
+# the PreSync hook (delete policy BeforeHookCreation) recreates the Job on every sync, so the default name is enough. The Job, its service account and its network policy are Argo CD PreSync hooks
+# (waves 0, -2 and -1). The deadline stays under the sync timeout; the Job is not deleted by a TTL.
 migrate:
   enabled: true
   serviceAccount: migrate
   profile: migrate
   egress: [dns, database, aws, podIdentity]
   runId: ""
-  ttlSecondsAfterFinished: 3600
-  activeDeadlineSeconds: 900
-
-# Sized for every HTTP workload at autoscaling.maxReplicas plus one surge pod each during a rolling update
-# (a test sums them); prod raises the limits because its calc/history limits are larger.
-quota:
-  pods: "40"
-  requestsCpu: "6"
-  requestsMemory: 4Gi
-  limitsCpu: "12"
-  limitsMemory: 8Gi
-
-# Maximum of one container is below what a t4g.medium node can give (2 vCPU, 4 GiB)
-limitRange:
-  default: {cpu: 250m, memory: 256Mi}
-  defaultRequest: {cpu: 50m, memory: 64Mi}
-  min: {cpu: 10m, memory: 16Mi}
-  max: {cpu: "1", memory: 1Gi}
+  activeDeadlineSeconds: 100
 
 ingress:
-  className: alb
-  groupName: calculator-api
-  # The preflight rule is evaluated first (smaller order wins)
-  preflightOrder: 10
-  authOrder: 20
-  sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+  # IngressClass of the application, contract value /platform/<env>/apps/calculator/ingress-class (alb-<app>)
+  className: alb-calculator
   certificateArn: ""      # shared API certificate, resolved from SSM by the deployment script
-  securityGroupId: ""     # load balancer security group of the network stack (rules to the pods already exist)
+  # Both security groups are published by the platform and supplied by the pipeline (no value is stored here):
+  securityGroupId: ""     # frontend group: /platform/<env>/apps/calculator/alb-frontend-security-group-id (the guard needs equality)
+  backendSecurityGroupId: ""  # backend group: /platform/<env>/apps/calculator/alb-backend-security-group-id
   wafAclArn: ""           # regional web ACL; only set in prod
   wafRequired: false      # true in prod: the render stops when the ARN is empty
-  accessLogs:
-    bucket: ""            # ALB log bucket of the storage stack
-    prefix: alb
 
 # Cognito pool of the webpage repository; issuer and keys URL are built from region and pool id
 auth:

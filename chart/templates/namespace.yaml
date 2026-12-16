@@ -1,9 +1,9 @@
 {{- if .Values.namespace.create }}
-# Pod Security Admission: restricted is enforced, audited and warned. The Helm ownership metadata is written here
-# so that the namespace can be created before the release (kubectl apply of this template) and still be adopted.
-# The release history is stored in this namespace, so helm uninstall keeps it (resource-policy keep): deleting it
-# from inside the uninstall removes the history first and the purge then fails with "release: not found".
-# scripts/helm_uninstall.sh deletes the namespace after the release.
+# Pod Security Admission: restricted is enforced, audited and warned. Under Argo CD the values set namespace.create=false
+# and `register` (scripts/argocd_register.sh) creates the namespace with these labels before the Application exists, so
+# Argo CD never owns it. scripts/argocd_unregister.sh (step leftovers) deletes it on destroy. The Helm ownership
+# annotations below only matter when the template is rendered with namespace.create=true (local rendering and the
+# chart tests); the keep policy stops Helm from deleting the namespace in that case.
 apiVersion: v1
 kind: Namespace
 metadata:

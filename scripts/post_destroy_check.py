@@ -1,31 +1,40 @@
 #!/usr/bin/env python3
-"""Read-only check that nothing of this repository is left in an environment after a destroy.
+"""Read-only check that nothing of the calculator is left in an environment after its destroy (spec 003, M4.5).
 
-1. Resource Groups Tagging API: every resource tagged repo-name=<repository> and env-type=<env>. Entries that
-   the index still lists but that no longer exist, or that are only tombstones (deleted NAT gateways, EKS
-   clusters, load balancers), are reported apart and do not count.
-2. Kinds the tagging API does not return or that carry no tags: EventBridge Scheduler schedules, IAM roles,
-   secrets (also those scheduled for deletion), log groups and the SSM parameters of the API backend
-   registry, all by the naming convention of this project (<context> and eks in the name, -<env> suffix).
-3. Known and expected residues are labelled, not hidden: KMS keys pending deletion, secrets scheduled for
-   deletion.
+Only the resources of this repository are looked for; the platform (cluster, network, Argo CD, its keys and topic) and
+the other applications have their own checks and are never listed here.
+
+1. Resource Groups Tagging API: every resource tagged repo-name=<repository> and env-type=<env>. The load balancer
+   and the target groups of the application (requirement 8.3) are created by the ingress class of the platform, which
+   stamps repo-name but not env-type, so they are looked up apart by repo-name only. That is safe because this check
+   is for the dev destroy only (main refuses other environments) and runs in the account of that environment, the
+   same discriminator that backend_registry.py wait-gone uses. Entries that the index still lists but that no
+   longer exist, or that are only tombstones (deleted load balancers, network interfaces), are reported apart and do
+   not count.
+2. Kinds the tagging API does not return or that carry no tags: IAM roles, secrets (also those scheduled for
+   deletion), log groups, alarms and the SSM parameters of the application (the API backend registration, the chart
+   values `/<context>/<env>/gitops-values/` and the values the stacks publish under `/<context>-eks/<env>/`), all by
+   the naming convention of this project (<context> and eks in the name, -<env> suffix).
+3. Known and expected residues are labelled, not hidden: KMS keys pending deletion and secrets scheduled for deletion.
 
 Usage: python post_destroy_check.py --repo-name <repository> --env dev [--profile P] [--region us-east-2]
-       [--context oecalc]
-Exit code 0 when nothing unexpected is left, 1 otherwise, 2 when a read fails. Only list and describe calls
-are made.
+       [--context oecalc] [--retries N] [--wait SECONDS]
+Exit code 0 only when nothing unexpected is left AND every check ran; 1 when something is left; 2 when a read fails;
+3 (INCOMPLETE) when a check was skipped for a missing permission, because a skipped check is not proof that nothing is
+left. Only list, describe and get calls are made, and every printed line passes scripts/redaction.py.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from typing import Any
+
+from redaction import redact
 
 Row = tuple[str, str]
 RESIDUE_KMS_STATE = "PendingDeletion"
@@ -35,7 +44,7 @@ def aws(args: list[str], profile: str | None, region: str) -> dict[str, Any]:
     cmd = ["aws", *args, "--region", region, "--output", "json"] + (["--profile", profile] if profile else [])
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)  # noqa: S603
     if result.returncode != 0:
-        redacted = re.sub(r"[0-9]{12}", "************", result.stderr.strip())[:200]
+        redacted = redact(result.stderr.strip())[:200]
         raise RuntimeError(f"aws {' '.join(args[:2])} failed: {redacted}")
     data: dict[str, Any] = json.loads(result.stdout) if result.stdout.strip() else {}
     return data
@@ -125,22 +134,6 @@ def _rds_stale(arn: str, rest: str, profile: str | None, region: str) -> bool:
     return False
 
 
-def _eks_stale(rest: str, profile: str | None, region: str) -> bool:
-    kind, _, name = rest.partition("/")
-    if kind == "cluster":
-        cluster = aws(["eks", "describe-cluster", "--name", name], profile, region).get("cluster", {})
-        return not cluster or cluster.get("status") == "DELETING"
-    if kind == "nodegroup":
-        cluster, _, group = name.partition("/")
-        found = aws(
-            ["eks", "describe-nodegroup", "--cluster-name", cluster, "--nodegroup-name", group],
-            profile,
-            region,
-        )
-        return not found.get("nodegroup")
-    return False
-
-
 def _elb_stale(arn: str, rest: str, profile: str | None, region: str) -> bool:
     if rest.startswith("loadbalancer/"):
         found = aws(["elbv2", "describe-load-balancers", "--load-balancer-arns", arn], profile, region)
@@ -162,8 +155,6 @@ def is_stale(arn: str, profile: str | None, region: str) -> bool:
     try:
         if service == "ec2":
             return _ec2_stale(rest, profile, region)
-        if service == "eks":
-            return _eks_stale(rest, profile, region)
         if service == "rds":
             return _rds_stale(arn, rest, profile, region)
         if service == "elasticloadbalancing":
@@ -188,7 +179,7 @@ def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], lis
     left: list[Row] = []  # unexpected
     expected: list[Row] = []  # known residues
     stale: list[Row] = []  # listed by the tagging index but already gone or only tombstones
-    skipped: list[str] = []  # checks that could not run (missing permission)
+    skipped: list[str] = []  # checks that could not run (missing permission or empty input)
 
     tagged = aws(
         [
@@ -201,8 +192,22 @@ def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], lis
         a.profile,
         a.region,
     )
-    for item in tagged.get("ResourceTagMappingList", []):
-        arn = item["ResourceARN"]
+    balancers = aws(
+        [
+            "resourcegroupstaggingapi",
+            "get-resources",
+            "--tag-filters",
+            f"Key=repo-name,Values={a.repo_name}",
+            "--resource-type-filters",
+            "elasticloadbalancing:loadbalancer",
+            "elasticloadbalancing:targetgroup",
+        ],
+        a.profile,
+        a.region,
+    )
+    listed = {item["ResourceARN"] for item in tagged.get("ResourceTagMappingList", [])}
+    listed |= {item["ResourceARN"] for item in balancers.get("ResourceTagMappingList", [])}
+    for arn in sorted(listed):
         if ":kms:" in arn and ":key/" in arn:
             state = aws(["kms", "describe-key", "--key-id", arn], a.profile, a.region)["KeyMetadata"]["KeyState"]
             (expected if state == RESIDUE_KMS_STATE else left).append(("kms key", f"{short(arn)} ({state})"))
@@ -219,11 +224,6 @@ def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], lis
                 skipped.append(name)
             else:
                 raise
-
-    def schedules() -> None:
-        for s in aws(["scheduler", "list-schedules"], a.profile, a.region).get("Schedules", []):
-            if is_project_name(s["Name"], a.context, suffix):
-                left.append(("scheduler schedule", s["Name"]))
 
     def iam_roles() -> None:
         for r in aws(["iam", "list-roles"], a.profile, a.region).get("Roles", []):
@@ -253,43 +253,62 @@ def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], lis
             if tags.get("repo-name", a.repo_name) == a.repo_name:
                 left.append(("log group", name))
 
-    def backend_registry() -> None:
-        path = f"/{a.context}/{a.env}/api-backends/eks"
-        listed = aws(["ssm", "get-parameters-by-path", "--path", path, "--recursive"], a.profile, a.region)
-        left.extend(("ssm parameter", p["Name"]) for p in listed.get("Parameters", []))
+    def parameters() -> None:
+        for path in (
+            f"/{a.context}/{a.env}/api-backends/eks",
+            f"/{a.context}/{a.env}/gitops-values",
+            f"/{a.context}-eks/{a.env}",
+        ):
+            listed = aws(["ssm", "get-parameters-by-path", "--path", path, "--recursive"], a.profile, a.region)
+            left.extend(("ssm parameter", p["Name"]) for p in listed.get("Parameters", []))
+
+    def alarms() -> None:
+        for alarm in aws(["cloudwatch", "describe-alarms"], a.profile, a.region).get("MetricAlarms", []):
+            if is_project_name(alarm["AlarmName"], a.context, suffix):
+                left.append(("alarm", alarm["AlarmName"]))
 
     for name, fn in (
-        ("scheduler", schedules),
         ("iam roles", iam_roles),
+        ("cloudwatch alarms", alarms),
         ("secrets", secrets),
         ("log groups", log_groups),
-        ("ssm backend registry", backend_registry),
+        ("ssm parameters", parameters),
     ):
         optional(name, fn)
     return left, expected, stale, skipped
 
 
+def show(line: str) -> None:
+    """Print one line of the report through the redaction filter (names only, never an account id)."""
+    print(redact(line))
+
+
 def print_report(
-    a: argparse.Namespace, left: list[Row], expected: list[Row], stale: list[Row], skipped: list[str]
+    a: argparse.Namespace,
+    left: list[Row],
+    expected: list[Row],
+    stale: list[Row],
+    skipped: list[str],
 ) -> None:
-    print(f"Post-destroy check: repo-name={a.repo_name} env={a.env} (read-only)")
+    show(f"Post-destroy check: repo-name={a.repo_name} env={a.env} (read-only)")
     for title, rows in (
         ("LEFT OVER", left),
         ("Expected residues (not an error)", expected),
         ("Tombstones already gone (not an error; the tag index keeps them for a while)", stale),
     ):
-        print(f"\n{title}: {len(rows)}")
+        show(f"\n{title}: {len(rows)}")
         counts: dict[str, int] = {}
         for category, _ in rows:
             counts[category] = counts.get(category, 0) + 1
         for category, n in sorted(counts.items()):
-            print(f"  {category}: {n}")
+            show(f"  {category}: {n}")
         if rows is not stale:
             for category, item in rows[:60]:
-                print(f"    - {category}: {item}")
+                show(f"    - {category}: {item}")
     if skipped:
-        print(f"\nSKIPPED (no permission, not verified): {', '.join(skipped)}")
-    print("\nNot covered: the CloudFormation artifact bucket and stack managed by SAM (kept on purpose).")
+        show(f"\nSKIPPED (not verified): {', '.join(skipped)}")
+        show("INCOMPLETE: a skipped check is not proof that nothing is left, so this run is not a clean result")
+    print("\nNot covered: the SAM artifacts bucket of the add-ons baseline (kept on purpose) and the platform.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -302,6 +321,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--retries", type=int, default=1, help="passes while something is left (deletes can lag)")
     ap.add_argument("--wait", type=int, default=60, help="seconds between passes")
     a = ap.parse_args(argv)
+    if a.env != "dev":
+        print("cannot complete the check: it is for the dev destroy only (the load balancers are found by repo-name)")
+        return 2
     try:
         for attempt in range(1, max(a.retries, 1) + 1):
             left, expected, stale, skipped = collect(a)
@@ -313,7 +335,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cannot complete the check: {exc}")
         return 2
     print_report(a, left, expected, stale, skipped)
-    return 1 if left else 0
+    if left:
+        return 1
+    return 3 if skipped else 0
 
 
 if __name__ == "__main__":
