@@ -198,8 +198,8 @@ jobs:
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --through "$THROUGH_UNIT"
 
       # The chart values: stack outputs plus ingress.securityGroupId (value of
-      # /platform/<env>/apps/calculator/alb-frontend-security-group-id) and ingress.backendSecurityGroupId (value of
-      # .../alb-backend-security-group-id), written under /oecalc/<env>/gitops-values/ for the registration of the platform.
+      # /platform/<env>/apps/calculator/alb-frontend-security-group-id), written under /oecalc/<env>/gitops-values/ for
+      # the registration of the platform. The backend group is passed by the platform as a Helm parameter.
       - name: Publish the chart values
         if: ${{ !inputs.dry_run }}
         env:

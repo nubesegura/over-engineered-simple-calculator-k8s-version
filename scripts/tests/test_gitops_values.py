@@ -13,7 +13,6 @@ from conftest import REPO
 
 ENV = {"COGNITO_USER_POOL_ID": "us-east-2_AbCdEfGhI", "COGNITO_APP_CLIENT_ID": "a1b2c3d4e5f6g7h8i9j0k1l2"}
 FRONTEND = "sg-0123456789abcdef0"
-BACKEND = "sg-0fedcba9876543210"
 CHART = {"namespace": {"name": "calculator"}, "ingress": {"className": "alb-calculator"}}
 
 OUTPUTS = {
@@ -37,7 +36,6 @@ PARAMETERS = {
     "/platform/dev/apps/calculator/namespace": "calculator",
     "/platform/dev/apps/calculator/ingress-class": "alb-calculator",
     "/platform/dev/apps/calculator/alb-frontend-security-group-id": FRONTEND,
-    "/platform/dev/apps/calculator/alb-backend-security-group-id": BACKEND,
     "/oecalc/dev/api-certificate-arn": (
         "arn:aws:acm:us-east-2:123456789012:certificate/00000000-0000-0000-0000-000000000000"
     ),
@@ -67,7 +65,7 @@ def collect(src: FakeSource | None = None, **kwargs: Any) -> dict[str, str]:
     return gv.collect_values(src or source(), **options)
 
 
-def test_the_published_keys_are_the_registration_allowlist_plus_the_backend_group() -> None:
+def test_the_published_keys_are_the_registration_allowlist() -> None:
     values = collect()
     assert set(values) == set(gv.PUBLISHED_KEYS) - gv.OPTIONAL_KEYS
     # the keys that aws/registrations/<env>.json of the platform allows for the calculator (gitopsValues)
@@ -77,14 +75,14 @@ def test_the_published_keys_are_the_registration_allowlist_plus_the_backend_grou
         "ingress.securityGroupId", "ingress.wafAclArn", "ingress.accessLogs.bucket", "auth.userPoolId",
         "auth.appClientId", "ingest.queueUrl", "ingest.bucketName",
     }  # fmt: skip
-    assert set(gv.PUBLISHED_KEYS) - allowed == {"ingress.backendSecurityGroupId"}
+    assert set(gv.PUBLISHED_KEYS) - allowed == set()  # H-2: the backend group is passed by the platform, not published
     assert {"ingress.wafAclArn"} == gv.OPTIONAL_KEYS  # only when the parameter file names the ACL (prod)
 
 
-def test_the_ingress_groups_are_the_platform_groups_of_the_application() -> None:
+def test_the_frontend_group_is_the_platform_group_of_the_application_and_the_backend_one_is_not_published() -> None:
     values = collect()
     assert values["ingress.securityGroupId"] == FRONTEND
-    assert values["ingress.backendSecurityGroupId"] == BACKEND
+    assert "ingress.backendSecurityGroupId" not in values
 
 
 def test_values_come_from_the_stacks_the_parameter_file_and_the_environment() -> None:

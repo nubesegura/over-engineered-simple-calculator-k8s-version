@@ -15,9 +15,10 @@ Commands:
 Values and where they come from:
 
 * stack outputs of this repository: image repository, topic, secrets, database endpoints, queue, buckets;
-* `ingress.securityGroupId` and `ingress.backendSecurityGroupId`: the two security groups that the platform created for
-  the load balancer of this application, `/platform/<env>/apps/calculator/alb-{frontend,backend}-security-group-id`.
-  The platform registration stops when the frontend group is not the one it owns;
+* `ingress.securityGroupId`: the frontend security group that the platform created for the load balancer of this
+  application, `/platform/<env>/apps/calculator/alb-frontend-security-group-id`. The platform registration stops when
+  it is not the one it owns. The backend group (`ingress.backendSecurityGroupId`) is not published: the platform passes
+  it to the chart as a Helm parameter (owner decision H-2, 2026-12-16);
 * the certificate (`/<context>/<env>/api-certificate-arn`, published by the shared edge) and, in prod, the web ACL
   named by `WafAclParameterName`;
 * `app.allowedOrigin` from `WebOrigin` of the parameter file; the Cognito ids from the environment variables
@@ -31,8 +32,7 @@ Exit codes: 0 done, 1 refused (a value is missing or has an unexpected format; n
 
 The patterns below repeat the allowlist of the calculator in `aws/registrations/<env>.json` of the platform
 repository, so a wrong value is refused here, with its key, and not by the registration later. The registration also
-refuses a key it does not list: `ingress.backendSecurityGroupId` is published because the chart needs it, and the
-platform must list it (open point of the M4.5 report).
+refuses a key it does not list, so every published key must be in that list.
 
 The pure logic takes a source and a Parameter Store client (any object with the boto3 methods used); only
 `make_clients` imports the AWS SDK.
@@ -93,7 +93,6 @@ PUBLISHED_KEYS: tuple[str, ...] = (
     "app.allowedOrigin",
     "ingress.certificateArn",
     "ingress.securityGroupId",
-    "ingress.backendSecurityGroupId",
     "ingress.wafAclArn",
     "auth.userPoolId",
     "auth.appClientId",
@@ -141,7 +140,6 @@ def patterns(context: str, region: str = DEFAULT_REGION) -> dict[str, re.Pattern
         "app.allowedOrigin": r"^https://[a-z0-9.-]+$",
         "ingress.certificateArn": rf"^arn:aws:acm:{zone}:[0-9]{{12}}:certificate/[0-9a-f-]{{36}}$",
         "ingress.securityGroupId": r"^sg-[0-9a-f]{8,17}$",
-        "ingress.backendSecurityGroupId": r"^sg-[0-9a-f]{8,17}$",
         "ingress.wafAclArn": (
             rf"^arn:aws:wafv2:{zone}:[0-9]{{12}}:regional/webacl/[A-Za-z0-9_-]*{name}[A-Za-z0-9_-]*/[0-9a-f-]{{36}}$"
         ),
@@ -210,11 +208,9 @@ def collect_values(
     if not shared:
         raise ValuesError(f"value ingress.certificateArn is missing (SSM parameter {certificate})")
     values["ingress.certificateArn"] = _checked("ingress.certificateArn", shared, rules)
-    for key, leaf in (
-        ("ingress.securityGroupId", "alb-frontend-security-group-id"),
-        ("ingress.backendSecurityGroupId", "alb-backend-security-group-id"),
-    ):
-        values[key] = _checked(key, _contract_value(source, env, leaf), rules)
+    values["ingress.securityGroupId"] = _checked(
+        "ingress.securityGroupId", _contract_value(source, env, "alb-frontend-security-group-id"), rules
+    )
     waf_parameter = str(parameters.get("WafAclParameterName", ""))
     if waf_parameter:
         acl = source.parameter(waf_parameter)

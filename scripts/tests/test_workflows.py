@@ -133,8 +133,8 @@ def test_the_chart_values_are_published_after_the_stacks_and_before_the_image_an
     published = step_index(job, "gitops_values.py publish")
     assert step_index(job, "Deploy the stacks") < published < step_index(job, "Build and push")
     body = text("deploy.yml")
-    assert "alb-frontend-security-group-id" in body and "alb-backend-security-group-id" in body
-    assert "ingress.securityGroupId" in body and "ingress.backendSecurityGroupId" in body
+    assert "alb-frontend-security-group-id" in body and "ingress.securityGroupId" in body
+    assert "ingress.backendSecurityGroupId" not in body  # H-2: the platform passes it as a Helm parameter
     assert "COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}" in body
 
 
