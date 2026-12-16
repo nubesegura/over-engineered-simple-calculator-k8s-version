@@ -1,0 +1,8 @@
+# Every change requests a review from the owner. On the current organization plan nothing forces it for private
+# repositories (decision IB-09); it takes effect where the repository is public or the plan allows it.
+* @pangoro24
+/.github/ @pangoro24
+/aws/ @pangoro24
+/scripts/ @pangoro24
+/src/ @pangoro24
+/chart/ @pangoro24

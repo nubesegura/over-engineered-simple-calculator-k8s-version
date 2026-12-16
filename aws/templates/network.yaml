@@ -1,0 +1,186 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Network stack of the calculator: the security groups of its own resources (database, RDS Proxy, rotation function)
+  with their rules. The VPC, the node security group, the load balancer groups and every rule on the node security
+  group belong to the platform (contract 1.1.0): this stack only admits the node security group inside its own groups
+  and writes no rule on a group of the platform. Other stacks of this repository read the group ids from SSM
+  parameters published here.
+
+Parameters:
+  EnvType:
+    Type: String
+    AllowedValues: [dev, prod]
+  Context:
+    Type: String
+    Default: oecalc
+    AllowedPattern: "^[a-z0-9]+$"
+  RegionCode:
+    Type: String
+    AllowedPattern: "^[a-z0-9]+$"
+  DatabasePort:
+    Type: Number
+    Default: 5432
+    Description: PostgreSQL port
+  VpcId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::VPC::Id>
+    Description: VPC of the platform cluster (platform contract /platform/<env>/network/vpc-id)
+  NodeSecurityGroupId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::SecurityGroup::Id>
+    Description: Security group shared by the nodes (platform contract /platform/<env>/network/node-security-group-id)
+
+# The five mandatory tags travel as stack tags.
+Resources:
+  # ---------------------------------------------------------
+  # Security groups. Rules that reference another group are separate resources to avoid circular dependencies.
+  # A group whose only rules are references carries one embedded egress rule so that EC2 does not add its default
+  # allow-all egress: 443 where the group needs it, otherwise the loopback placeholder (127.0.0.1/32), which allows
+  # no traffic out of the group. The group descriptions are a replacement-forcing property: do not edit them.
+  # The load balancer groups (frontend and backend) and the path to the pods are the platform's, per application
+  # (contract 1.1.0: apps/<app>/alb-frontend-security-group-id and alb-backend-security-group-id).
+  # ---------------------------------------------------------
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub "sgp-${RegionCode}-${Context}-eks-db-${EnvType}"
+      GroupDescription: "PostgreSQL: database port only from the proxy, the nodes and the rotation function"
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - Description: Placeholder that removes the default egress rule (loopback only, no traffic)
+          IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+      Tags:
+        - Key: Name
+          Value: !Sub "sgp-${RegionCode}-${Context}-eks-db-${EnvType}"
+
+  ProxySecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub "sgp-${RegionCode}-${Context}-eks-proxy-${EnvType}"
+      GroupDescription: "RDS Proxy: database port from the nodes, egress to the database only"
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - Description: Placeholder that removes the default egress rule (loopback only, no traffic)
+          IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+      Tags:
+        - Key: Name
+          Value: !Sub "sgp-${RegionCode}-${Context}-eks-proxy-${EnvType}"
+
+  RotationSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub "sgp-${RegionCode}-${Context}-eks-rotation-${EnvType}"
+      GroupDescription: "Rotation function: no ingress, egress 443 and the database"
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - Description: HTTPS egress (Secrets Manager through the NAT)
+          IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub "sgp-${RegionCode}-${Context}-eks-rotation-${EnvType}"
+
+  # Nodes -> proxy and nodes -> database (the migration job connects to the instance directly). Only the ingress
+  # side is written here, on groups of this stack. The egress of the node group to the database port is a rule of the
+  # platform apps stack: this stack never writes on the node group.
+  ProxyFromNodeIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ProxySecurityGroup
+      Description: PostgreSQL from the nodes
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      SourceSecurityGroupId: !Ref NodeSecurityGroupId
+
+  DatabaseFromNodeIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DatabaseSecurityGroup
+      Description: PostgreSQL from the nodes (migration job)
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      SourceSecurityGroupId: !Ref NodeSecurityGroupId
+
+  # Proxy -> database
+  ProxyToDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref ProxySecurityGroup
+      Description: Proxy to the database
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      DestinationSecurityGroupId: !Ref DatabaseSecurityGroup
+
+  DatabaseFromProxyIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DatabaseSecurityGroup
+      Description: PostgreSQL from the proxy
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      SourceSecurityGroupId: !Ref ProxySecurityGroup
+
+  # Rotation function -> database
+  RotationToDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref RotationSecurityGroup
+      Description: Rotation function to the database
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      DestinationSecurityGroupId: !Ref DatabaseSecurityGroup
+
+  DatabaseFromRotationIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DatabaseSecurityGroup
+      Description: PostgreSQL from the rotation function
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      SourceSecurityGroupId: !Ref RotationSecurityGroup
+
+  # ---------------------------------------------------------
+  # Values read by the other stacks of this repository (SSM parameter names in aws/parameters/<env>.json)
+  # ---------------------------------------------------------
+  DatabaseSecurityGroupIdParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${Context}-eks/${EnvType}/network/database-security-group-id"
+      Type: String
+      Tier: Standard
+      Description: Database security group id; read by the other stacks of the calculator as a stack parameter
+      Value: !Ref DatabaseSecurityGroup
+
+  ProxySecurityGroupIdParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${Context}-eks/${EnvType}/network/proxy-security-group-id"
+      Type: String
+      Tier: Standard
+      Description: RDS Proxy security group id; read by the other stacks of the calculator as a stack parameter
+      Value: !Ref ProxySecurityGroup
+
+  RotationSecurityGroupIdParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${Context}-eks/${EnvType}/network/rotation-security-group-id"
+      Type: String
+      Tier: Standard
+      Description: Rotation function security group id; read by the other stacks of the calculator as a stack parameter
+      Value: !Ref RotationSecurityGroup
+
+Outputs:
+  DatabaseSecurityGroupId:
+    Value: !Ref DatabaseSecurityGroup
+  ProxySecurityGroupId:
+    Value: !Ref ProxySecurityGroup
+  RotationSecurityGroupId:
+    Value: !Ref RotationSecurityGroup

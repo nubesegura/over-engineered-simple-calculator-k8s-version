@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 import argparse
-import re
 from typing import Any
 
 import post_destroy_check as check
 import pytest
-import yaml
-from conftest import REPO, FakeCli, Reply
+from conftest import FakeCli, Reply
 
-REPO_NAME = "over-engineered-simple-calculator-aws-eks-version"
+REPO_NAME = "over-engineered-simple-calculator-k8s-version"
 ACCT = "123456789012"
 NAT_ARN = f"arn:aws:ec2:us-east-2:{ACCT}:natgateway/nat-1"
-CLUSTER_ARN = f"arn:aws:eks:us-east-2:{ACCT}:cluster/eksc-useast2-oecalc-dev"
 ALB_ARN = f"arn:aws:elasticloadbalancing:us-east-2:{ACCT}:loadbalancer/app/k8s-x/abc"
 KEY_ARN = f"arn:aws:kms:us-east-2:{ACCT}:key/1111"
 TOPIC_ARN = f"arn:aws:sns:us-east-2:{ACCT}:sns-useast2-oecalc-eks-alerts-dev"
@@ -25,24 +22,28 @@ class Account:
 
     def __init__(self) -> None:
         self.tagged: list[str] = []
+        self.elb_only: list[str] = []  # load balancers and target groups: tagged repo-name only (no env-type)
+        self.queries: list[list[str]] = []
         self.responses: dict[str, Any] = {
             "ec2 describe-nat-gateways": {"NatGateways": [{"State": "deleted"}]},
             "eks describe-cluster": Reply(returncode=254, stderr="ResourceNotFoundException"),
             "elbv2 describe-load-balancers": Reply(returncode=254, stderr="LoadBalancerNotFound"),
             "kms describe-key": {"KeyMetadata": {"KeyState": "PendingDeletion"}},
-            "scheduler list-schedules": {"Schedules": []},
             "iam list-roles": {"Roles": []},
             "iam list-role-tags": {"Tags": []},
             "secretsmanager list-secrets": {"SecretList": []},
             "logs describe-log-groups": {"logGroups": []},
             "logs list-tags-for-resource": {"tags": {}},
             "ssm get-parameters-by-path": {"Parameters": []},
+            "cloudwatch describe-alarms": {"MetricAlarms": []},
         }
 
     def __call__(self, args: list[str]) -> Reply | Any:
         key = " ".join(args[1:3])
         if key == "resourcegroupstaggingapi get-resources":
-            return {"ResourceTagMappingList": [{"ResourceARN": arn} for arn in self.tagged]}
+            self.queries.append(args)
+            arns = self.elb_only if "elasticloadbalancing:loadbalancer" in args else self.tagged
+            return {"ResourceTagMappingList": [{"ResourceARN": arn} for arn in arns]}
         answer = self.responses[key]
         return answer(args) if callable(answer) else answer
 
@@ -70,10 +71,10 @@ def test_an_empty_environment_is_clean(account: Account, capsys: pytest.CaptureF
 
 
 def test_tombstones_and_pending_key_do_not_count(account: Account, capsys: pytest.CaptureFixture[str]) -> None:
-    account.tagged = [NAT_ARN, CLUSTER_ARN, ALB_ARN, KEY_ARN]
+    account.tagged = [NAT_ARN, ALB_ARN, KEY_ARN]
     assert run_main() == 0
     out = capsys.readouterr().out
-    assert "Tombstones already gone (not an error; the tag index keeps them for a while): 3" in out
+    assert "Tombstones already gone (not an error; the tag index keeps them for a while): 2" in out
     assert "Expected residues (not an error): 1" in out
     assert "PendingDeletion" in out
 
@@ -88,14 +89,6 @@ def test_a_live_nat_gateway_and_an_enabled_key_are_left_over(
     out = capsys.readouterr().out
     assert "tagged resource: ec2:natgateway/nat-1" in out
     assert "kms key: kms:key/1111 (Enabled)" in out
-
-
-def test_a_cluster_that_is_still_deleting_is_a_tombstone_but_an_active_one_is_left(account: Account) -> None:
-    account.tagged = [CLUSTER_ARN]
-    account.responses["eks describe-cluster"] = {"cluster": {"status": "DELETING"}}
-    assert run_main() == 0
-    account.responses["eks describe-cluster"] = {"cluster": {"status": "ACTIVE"}}
-    assert run_main() == 1
 
 
 def test_a_live_load_balancer_is_left_over(account: Account) -> None:
@@ -143,15 +136,6 @@ def test_unlisted_ec2_kinds_and_plain_names_are_never_stale() -> None:
     assert check.short("not-an-arn") == "not-an-arn"
 
 
-def test_nodegroups_are_stale_when_missing(cli: FakeCli) -> None:
-    cli.on("eks describe-nodegroup", {})
-    arn = f"arn:aws:eks:us-east-2:{ACCT}:nodegroup/eksc-x/eksng-x/uuid"
-    assert check.is_stale(arn, None, "us-east-2") is True
-    cli.on("eks describe-nodegroup", {"nodegroup": {"status": "ACTIVE"}})
-    assert check.is_stale(arn, None, "us-east-2") is False
-    assert check.is_stale(f"arn:aws:eks:us-east-2:{ACCT}:addon/c/vpc-cni/uuid", None, "us-east-2") is False
-
-
 def test_target_groups_follow_the_load_balancer_rule(cli: FakeCli) -> None:
     arn = f"arn:aws:elasticloadbalancing:us-east-2:{ACCT}:targetgroup/k8s-x/abc"
     cli.on("elbv2 describe-target-groups", {"TargetGroups": []})
@@ -166,10 +150,11 @@ def test_target_groups_follow_the_load_balancer_rule(cli: FakeCli) -> None:
 def test_untagged_kinds_of_this_project_are_found_by_the_naming_convention(
     account: Account, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    account.responses["scheduler list-schedules"] = {
-        "Schedules": [
-            {"Name": "sch-useast2-oecalc-eks-nat-down-dev"},
-            {"Name": "sch-useast2-oecalc-ecs-nat-dev"},
+    account.responses["cloudwatch describe-alarms"] = {
+        "MetricAlarms": [
+            {"AlarmName": "alrm-useast2-oecalc-eks-alb-5xx-dev"},
+            {"AlarmName": "alrm-useast2-platform-nodes-in-service-dev"},
+            {"AlarmName": "alrm-useast2-oecalc-ecs-alb-5xx-dev"},
         ]
     }
     account.responses["iam list-roles"] = {
@@ -198,7 +183,7 @@ def test_untagged_kinds_of_this_project_are_found_by_the_naming_convention(
                 "arn": "arn:aws:logs:r:a:log-group:/aws/lambda/x:*",
             },
             {
-                "logGroupName": "/aws/eks/eksc-useast2-oecalc-dev/cluster",
+                "logGroupName": "/aws/rds/proxy/rdsp-useast2-oecalc-eks-dev",
                 "arn": "arn:aws:logs:r:a:log-group:/aws/eks/x:*",
             },
             {
@@ -207,12 +192,18 @@ def test_untagged_kinds_of_this_project_are_found_by_the_naming_convention(
             },
         ]
     }
-    account.responses["ssm get-parameters-by-path"] = {
-        "Parameters": [{"Name": "/oecalc/dev/api-backends/eks/dns-name"}]
+    paths = {
+        "/oecalc/dev/api-backends/eks": [{"Name": "/oecalc/dev/api-backends/eks/dns-name"}],
+        "/oecalc/dev/gitops-values": [{"Name": "/oecalc/dev/gitops-values/image.repository"}],
+        "/oecalc-eks/dev": [{"Name": "/oecalc-eks/dev/security/data-key-arn"}],
+    }
+    account.responses["ssm get-parameters-by-path"] = lambda command: {
+        "Parameters": paths[command[command.index("--path") + 1]]
     }
     assert run_main() == 1
     out = capsys.readouterr().out
-    assert "scheduler schedule: sch-useast2-oecalc-eks-nat-down-dev" in out
+    assert "alarm: alrm-useast2-oecalc-eks-alb-5xx-dev" in out
+    assert "alrm-useast2-platform" not in out
     assert "ecs" not in out
     assert "iam role: iamr-useast2-oecalc-eks-nat-fnc-dev" in out
     assert "other-dev" not in out
@@ -221,16 +212,19 @@ def test_untagged_kinds_of_this_project_are_found_by_the_naming_convention(
     assert "(scheduled for deletion)" in out
     assert "foreign" not in out
     assert "log group: /aws/lambda/fnc-useast2-oecalc-eks-nat-dev" in out
-    assert "log group: /aws/eks/eksc-useast2-oecalc-dev/cluster" in out
+    assert "log group: /aws/rds/proxy/rdsp-useast2-oecalc-eks-dev" in out
     assert "ssm parameter: /oecalc/dev/api-backends/eks/dns-name" in out
+    assert "ssm parameter: /oecalc/dev/gitops-values/image.repository" in out
+    assert "ssm parameter: /oecalc-eks/dev/security/data-key-arn" in out
 
 
 def test_a_check_without_permission_is_reported_as_skipped(
     account: Account, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    account.responses["scheduler list-schedules"] = Reply(returncode=254, stderr="AccessDeniedException")
-    assert run_main() == 0
-    assert "SKIPPED (no permission, not verified): scheduler" in capsys.readouterr().out
+    account.responses["cloudwatch describe-alarms"] = Reply(returncode=254, stderr="AccessDeniedException")
+    assert run_main() == 3
+    out = capsys.readouterr().out
+    assert "SKIPPED (not verified): cloudwatch alarms" in out and "INCOMPLETE" in out
 
 
 def test_a_failing_read_gives_exit_code_2(account: Account, capsys: pytest.CaptureFixture[str]) -> None:
@@ -273,78 +267,9 @@ def test_no_aws_stdout_is_an_empty_answer(cli: FakeCli) -> None:
 
 def test_project_name_rule() -> None:
     assert check.is_project_name("sm-useast2-oecalc-eks-app-dev", "oecalc", "-dev")
-    assert check.is_project_name("/aws/eks/eksc-useast2-oecalc-dev/cluster", "oecalc", "-dev")
+    assert check.is_project_name("/aws/rds/proxy/rdsp-useast2-oecalc-eks-dev", "oecalc", "-dev")
     assert not check.is_project_name("sm-useast2-oecalc-ecs-app-dev", "oecalc", "-dev")
     assert not check.is_project_name("sm-useast2-oecalc-eks-app-prod", "oecalc", "-dev")
-
-
-# --------------------------------------------------------------------------- Destroy DEV workflow
-WORKFLOW = REPO / ".github" / "workflows" / "destroy-dev.yml"
-
-
-@pytest.fixture(scope="module")
-def workflow() -> dict[str, Any]:
-    loaded: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    return loaded
-
-
-def steps(workflow: dict[Any, Any]) -> dict[str, dict[str, Any]]:
-    return {step["name"]: step for step in workflow["jobs"]["destroy"]["steps"]}
-
-
-def test_workflow_is_manual_with_plan_as_default_and_a_typed_confirmation(workflow: dict[Any, Any]) -> None:
-    inputs = workflow[True]["workflow_dispatch"]["inputs"]  # PyYAML reads the key `on` as True
-    assert inputs["mode"]["default"] == "plan"
-    assert inputs["mode"]["options"] == ["plan", "destroy"]
-    assert set(workflow[True]) == {"workflow_dispatch"}
-    validate = steps(workflow)["Validate the request"]
-    assert '"$CONFIRM" != "$REPO_NAME"' in validate["run"]
-    assert validate["env"]["REPO_NAME"] == "${{ github.event.repository.name }}"
-    assert "refs/heads/develop" in validate["run"]
-
-
-def test_destroy_step_requires_mode_destroy_and_plan_always_runs_first(workflow: dict[Any, Any]) -> None:
-    named = steps(workflow)
-    order = list(named)
-    destroy = named["Destroy (CloudFormation)"]
-    assert "inputs.mode == 'destroy'" in destroy["if"]
-    assert "--mode destroy" in destroy["run"]
-    plan = named["Plan the destruction (CloudFormation)"]
-    assert "if" not in plan or "inputs.mode" not in plan["if"]
-    assert "--mode plan" in plan["run"]
-    assert order.index(plan["name"]) < order.index(destroy["name"])
-
-
-def test_owner_guard_detect_runs_before_any_destruction(workflow: dict[Any, Any]) -> None:
-    named = steps(workflow)
-    assert "iac_owner_guard.py detect --env dev" in named["Detect the deployed owner"]["run"]
-    order = list(named)
-    assert order.index("Detect the deployed owner") < order.index("Plan the destruction (CloudFormation)")
-    assert "== 'cloudformation'" in named["Destroy (CloudFormation)"]["if"]
-
-
-def test_final_step_runs_the_leftover_check_with_the_repository_name(workflow: dict[Any, Any]) -> None:
-    final = list(steps(workflow).values())[-1]
-    assert final["name"] == "Verify nothing is left behind"
-    assert final["if"] == "${{ inputs.mode == 'destroy' }}"
-    assert 'scripts/post_destroy_check.py --repo-name "$REPO_NAME" --env dev' in final["run"]
-    assert final["env"]["REPO_NAME"] == "${{ github.event.repository.name }}"
-
-
-def test_workflow_shares_the_deploy_concurrency_group_and_pins_actions_by_sha(workflow: dict[Any, Any]) -> None:
-    job = workflow["jobs"]["destroy"]
-    assert job["concurrency"] == {"group": "deploy-dev", "cancel-in-progress": False}
-    assert job["environment"] == "dev"
-    uses = [step["uses"] for step in job["steps"] if "uses" in step]
-    assert uses
-    for action in uses:
-        assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", action), action
-
-
-def test_workflow_depends_on_nothing_from_the_ecs_repository() -> None:
-    text = WORKFLOW.read_text(encoding="utf-8").lower()
-    assert "ecs" not in text.replace("secrets", "")
-    assert "terragrunt" not in text
 
 
 def ec2_arn(rest: str) -> str:
@@ -467,3 +392,49 @@ def test_the_proxy_log_group_is_reported_only_while_it_exists(
     assert f"log group: {name}" in capsys.readouterr().out
     account.responses["logs describe-log-groups"] = {"logGroups": []}
     assert run_main() == 0
+
+
+def test_every_printed_line_passes_the_redaction_filter(account: Account, capsys: pytest.CaptureFixture[str]) -> None:
+    account.responses["cloudwatch describe-alarms"] = {
+        "MetricAlarms": [{"AlarmName": "alrm-useast2-oecalc-eks-123456789012-dev"}]
+    }
+    assert run_main() == 1
+    out = capsys.readouterr().out
+    assert "123456789012" not in out and "<account>" in out
+
+
+# --------------------------------------------------------------------------- review fixes: load balancer discriminator
+def test_a_load_balancer_without_the_env_type_tag_is_still_found(
+    account: Account, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account.elb_only = [ALB_ARN]  # the ingress class stamps repo-name but not env-type
+    account.responses["elbv2 describe-load-balancers"] = {"LoadBalancers": [{"State": {"Code": "active"}}]}
+    assert run_main() == 1
+    assert "tagged resource: elasticloadbalancing:loadbalancer/app/k8s-x/abc" in capsys.readouterr().out
+
+
+def test_only_the_load_balancer_query_drops_the_env_type_filter(account: Account) -> None:
+    assert run_main() == 0
+    general, balancers = account.queries
+    assert "Key=env-type,Values=dev" in general and "--resource-type-filters" not in general
+    assert "Key=env-type,Values=dev" not in balancers and "Key=repo-name,Values=" + REPO_NAME in balancers
+    assert balancers[balancers.index("--resource-type-filters") + 1 :][:2] == [
+        "elasticloadbalancing:loadbalancer",
+        "elasticloadbalancing:targetgroup",
+    ]
+
+
+def test_a_resource_listed_by_both_queries_is_reported_once(
+    account: Account, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account.tagged = [ALB_ARN]
+    account.elb_only = [ALB_ARN]
+    account.responses["elbv2 describe-load-balancers"] = {"LoadBalancers": [{"State": {"Code": "active"}}]}
+    assert run_main() == 1
+    assert capsys.readouterr().out.count("tagged resource: elasticloadbalancing") == 1
+
+
+def test_the_check_is_for_the_dev_destroy_only(account: Account, capsys: pytest.CaptureFixture[str]) -> None:
+    assert check.main(["--repo-name", REPO_NAME, "--env", "prod"]) == 2
+    assert "dev" in capsys.readouterr().out
+    assert not account.queries

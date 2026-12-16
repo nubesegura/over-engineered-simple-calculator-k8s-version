@@ -4,7 +4,7 @@ The same infrastructure can be deployed with Terraform (Terragrunt) or with Clou
 the same resource names, so the two tools must never manage one environment at the same time. It
 detects which tool owns the environment from what exists (no marker tag):
 
-* CloudFormation owns it when any stack of templates/stacks.json for the environment exists in any
+* CloudFormation owns it when any stack of aws/templates/stacks.json for the environment exists in any
   status except DELETE_COMPLETE (ROLLBACK_COMPLETE, REVIEW_IN_PROGRESS, DELETE_FAILED and any
   *_IN_PROGRESS count as present).
 * Terraform owns it when the state object of any Terragrunt unit exists and holds at least one managed
@@ -12,21 +12,21 @@ detects which tool owns the environment from what exists (no marker tag):
 
 Subcommands:
 
-    check --tool T --env E   used before a deploy or a plan with tool T (the GitHub variable IAC_TOOL)
+    check --tool T --env E   used before a deploy or a plan with tool T (deploy.yml passes cloudformation)
         0  the environment is free or already owned by T
         2  the environment is owned by the other tool
         3  both tools own resources (inconsistent; fix by hand)
         4  ownership could not be determined (permissions, network, malformed response, bad arguments)
 
     detect --env E           used by the destroy workflow, which removes what exists with the tool that
-                             created it, whatever IAC_TOOL says. Prints one line on stdout:
+                             created it. Prints one line on stdout:
                              owner=terraform|cloudformation|none|both
         0  owner terraform, cloudformation or none
         3  both
         4  ownership could not be determined (nothing is printed on stdout; fail closed)
 
 This repository is deployed with CloudFormation (SAM) only. The Terraform side is checked only when
-templates/stacks.json defines terraformStateBucketPattern and terraformStateKeyPattern; without them no
+aws/templates/stacks.json defines terraformStateBucketPattern and terraformStateKeyPattern; without them no
 Terraform state is looked for and the owner can only be cloudformation or none.
 
 Read-only: it calls the AWS CLI (sts get-caller-identity, cloudformation describe-stacks,
@@ -58,7 +58,7 @@ EXIT_BOTH_TOOLS = 3
 EXIT_UNREADABLE = 4
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_STACKS_FILE = REPO_ROOT / "templates" / "stacks.json"
+DEFAULT_STACKS_FILE = REPO_ROOT / "aws" / "templates" / "stacks.json"
 
 
 class GuardError(Exception):

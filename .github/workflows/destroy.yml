@@ -1,0 +1,255 @@
+name: Destroy DEV
+
+# Manual teardown of the calculator in dev (spec 003, task M4.5). The platform, its cluster, network and Argo CD are
+# never touched, and no other application. There are no approvers (single-user organization), so the safety is inside
+# the workflow:
+#   1. mode "plan" is the default: it only shows what would be destroyed, nothing is touched;
+#   2. mode "destroy" needs the repository name typed in "confirm";
+#   3. it runs only from develop with the dev GitHub environment and the dev AWS account;
+#   4. there is no destroy workflow for prod.
+# Order of a destroy: (1) the application is disabled in the configuration repository (`enabled: false`, GitHub App
+# token), so Argo CD prunes it; (2) `cfn_deploy.py destroy` waits until the load balancer and the target groups tagged
+# with this repository are gone (scripts/backend_registry.py wait-gone), removes the API backend registration
+# (deregister), then deletes the stacks of aws/templates/stacks.json in reverse order; (3) the chart values are
+# removed from the Parameter Store; (4) the leftover check of calculator resources (scripts/post_destroy_check.py).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan = show what would be destroyed (default); destroy = destroy it"
+        type: choice
+        options:
+          - plan
+          - destroy
+        default: plan
+      confirm:
+        description: "Only for mode destroy: type the name of this repository"
+        type: string
+        required: false
+
+permissions:
+  id-token: write # Required for requesting the JWT for AWS OIDC
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"
+  SAM_CLI_VERSION: "1.158.0"
+
+jobs:
+  disable-application:
+    name: Disable the application (dev)
+    if: ${{ inputs.mode == 'destroy' }}
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    env:
+      ENVIRONMENT: dev
+    steps:
+      - name: Validate the request
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/develop" ]; then
+            echo "::error::Only the develop branch can destroy the dev environment (got $REF)"
+            exit 1
+          fi
+          if [ "$CONFIRM" != "$REPO_NAME" ]; then
+            echo "::error::To destroy, type the repository name ($REPO_NAME) in the 'confirm' input"
+            exit 1
+          fi
+
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check that the GitHub App values are present
+        env:
+          GITOPS_APP_ID: ${{ vars.GITOPS_APP_ID }}
+          CONFIG_REPOSITORY: ${{ vars.CONFIG_REPOSITORY }}
+          GITOPS_APP_PRIVATE_KEY_SET: ${{ secrets.GITOPS_APP_PRIVATE_KEY != '' }}
+        run: |
+          missing=0
+          for variable in GITOPS_APP_ID CONFIG_REPOSITORY; do
+            [ -n "${!variable}" ] || { echo "::error::Variable '$variable' is not set in the 'dev' GitHub environment"; missing=1; }
+          done
+          [ "$GITOPS_APP_PRIVATE_KEY_SET" = "true" ] || { echo "::error::Secret 'GITOPS_APP_PRIVATE_KEY' is not set in the 'dev' GitHub environment"; missing=1; }
+          [ "$missing" -eq 0 ] || exit 1
+
+      - name: Mint a token for the configuration repository (one hour)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.CONFIG_REPOSITORY }}
+          permission-contents: write
+
+      - name: Clone the configuration repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.CONFIG_REPOSITORY }}
+          token: ${{ steps.app.outputs.token }}
+          path: config
+          persist-credentials: false
+
+      - name: Commit enabled false for the application
+        env:
+          GITOPS_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 scripts/release_record.py --env dev --app calculator --mode disable --workdir config
+
+  destroy:
+    name: Destroy dev (${{ inputs.mode }})
+    needs: disable-application
+    # The disable job is skipped in plan mode; the plan still runs
+    if: ${{ always() && (needs.disable-application.result == 'success' || needs.disable-application.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 120
+    # Never run a destroy and a deployment against the same environment at once (same group as the deploy).
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Validate the request
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/develop" ]; then
+            echo "::error::Only the develop branch can destroy the dev environment (got $GITHUB_REF)"
+            exit 1
+          fi
+          if [ "$MODE" = "destroy" ] && [ "$CONFIRM" != "$REPO_NAME" ]; then
+            echo "::error::To destroy, type the repository name ($REPO_NAME) in the 'confirm' input"
+            exit 1
+          fi
+          echo "Mode: $MODE"
+
+      - name: Validate environment configuration
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ROLE_ARN_SET: ${{ secrets.ROLE_ARN != '' }}
+          AWS_ACCOUNT_ID_SET: ${{ secrets.AWS_ACCOUNT_ID != '' }}
+        run: |
+          missing=0
+          [ -n "$AWS_REGION" ] || { echo "::error::Variable 'AWS_REGION' is not set in the 'dev' GitHub environment"; missing=1; }
+          for secret in ROLE_ARN AWS_ACCOUNT_ID; do
+            flag="${secret}_SET"
+            [ "${!flag}" = "true" ] || { echo "::error::Secret '$secret' is not set in the 'dev' GitHub environment"; missing=1; }
+          done
+          [ "$missing" -eq 0 ] || exit 1
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: scripts/requirements-dev.txt
+
+      - name: Install tooling (pinned)
+        run: |
+          python -m pip install --disable-pip-version-check -r scripts/requirements-dev.txt
+          python -m pip install --disable-pip-version-check "aws-sam-cli==${SAM_CLI_VERSION}"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-destroy-dev-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Verify target AWS account
+        env:
+          EXPECTED_ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          ACTUAL_ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::$ACTUAL_ACCOUNT"
+          if [ "$ACTUAL_ACCOUNT" != "$EXPECTED_ACCOUNT" ]; then
+            echo "::error::The credentials do not point to the AWS account configured for the dev GitHub environment"
+            exit 1
+          fi
+
+      # owner=cloudformation|none goes to the step output; terraform, both (exit 3) or unreadable (exit 4) fails.
+      - name: Detect the deployed owner
+        id: owner
+        run: |
+          set -o pipefail
+          python3 scripts/iac_owner_guard.py detect --env dev | tee -a "$GITHUB_OUTPUT"
+
+      - name: Owner of dev
+        env:
+          OWNER: ${{ steps.owner.outputs.owner }}
+        run: |
+          echo "Detected owner of dev: $OWNER."
+          echo "Detected owner of dev: **$OWNER**." >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OWNER" = "terraform" ]; then
+            echo "::error::dev is owned by Terraform state, which this repository does not manage."
+            exit 1
+          fi
+
+      # Lists the calculator stacks in reverse deploy order with their status, resources, what each would retain and
+      # what blocks a delete. Read-only; only the stacks of this repository appear.
+      - name: Plan the destruction (CloudFormation)
+        if: steps.owner.outputs.owner == 'cloudformation'
+        run: python3 scripts/cfn_deploy.py destroy --env dev --mode plan
+
+      # Mode destroy: wait until the load balancer and target groups are gone, remove the registration, then per stack:
+      # termination protection off, empty this project's buckets and repositories, delete-stack, wait.
+      - name: Destroy (CloudFormation)
+        if: ${{ inputs.mode == 'destroy' && steps.owner.outputs.owner == 'cloudformation' }}
+        run: python3 scripts/cfn_deploy.py destroy --env dev --mode destroy
+
+      - name: Remove the chart values
+        if: ${{ inputs.mode == 'destroy' }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: python3 scripts/gitops_values.py delete --env dev
+
+      - name: Closing notice for the owner
+        if: ${{ inputs.mode == 'destroy' && steps.owner.outputs.owner == 'cloudformation' }}
+        run: |
+          MSG="The eks backend is deregistered. Run Deploy DEV of over-engineered-simple-calculator-shared-resources (or wait for its daily drift check) so Route 53 drops the weighted record, and set API_WEIGHT_EKS to 0."
+          echo "$MSG"
+          {
+            echo "### Next step"
+            echo ""
+            echo "$MSG"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Read-only. Lists what the destroy left behind among calculator resources (tagged resources plus untagged kinds).
+      # Deletes can lag in the tagging index, so it is retried; tombstones do not count.
+      - name: Verify nothing is left behind
+        if: ${{ inputs.mode == 'destroy' }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set +e
+          python3 scripts/post_destroy_check.py --repo-name "$REPO_NAME" --env dev --context oecalc \
+            --region "$AWS_REGION" --retries 4 --wait 60 | tee "$RUNNER_TEMP/post-destroy.txt"
+          rc=${PIPESTATUS[0]}
+          # Exit codes: 0 clean, 1 something is left, 2 a read failed, 3 INCOMPLETE (a check was skipped: not a clean result)
+          [ "$rc" -ne 3 ] || echo "::error::Post-destroy check INCOMPLETE (exit 3): a check was skipped, so nothing is proven clean"
+          {
+            echo "### Post-destroy check"
+            echo '```'
+            cat "$RUNNER_TEMP/post-destroy.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"

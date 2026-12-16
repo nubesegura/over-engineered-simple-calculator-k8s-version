@@ -1,39 +1,13 @@
-# Tooling for the checks in scripts/tests (not packaged). Install: pip install -r scripts/requirements-dev.txt
-# cfn-lint and the SAM CLI are installed separately in CI (see .github/workflows/ci.yml) with pinned versions.
-colorama==0.4.6
-iniconfig==2.3.0
-packaging==26.3
-pluggy==1.6.0
-Pygments==2.21.0
-pytest==9.1.1
-PyYAML==6.0.3
-types-PyYAML==6.0.12.20260906
-ruff==0.16.10
-# Added by tasks 1.5-1.7 (scheduler tests with moto, coverage, mypy):
-ast_serialize==0.12.1
-boto3==1.43.108
-botocore==1.43.108
-certifi==2026.7.22
-cffi==2.1.1
-charset-normalizer==3.5.2
-coverage==7.16.2
+# Development and CI tooling of scripts/ (cfn-lint and aws-sam-cli are pinned in the workflow).
+# boto3 is the SSM client of scripts/contract_check.py; PyYAML loads the templates in the tests; cryptography
+# builds the throwaway certificates of the rotation packaging tests.
+boto3==1.45.1
+botocore==1.45.1
 cryptography==50.0.2
-idna==3.20
-jmespath==1.1.0
-librt==0.16.0
-MarkupSafe==3.0.4
 moto==5.2.3
-mypy==2.4.0
-mypy_extensions==1.1.0
-pathspec==1.1.1
-pycparser==3.0
+mypy==2.5.0
+pytest==9.2.0
 pytest-cov==7.1.0
-python-dateutil==2.9.0.post0
-requests==2.34.2
-responses==0.26.3
-s3transfer==0.19.2
-six==1.17.0
-typing_extensions==4.16.0
-urllib3==2.8.0
-Werkzeug==3.1.9
-xmltodict==1.0.4
+PyYAML==6.0.5
+ruff==0.17.7
+types-PyYAML==6.0.12.20261216

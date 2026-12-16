@@ -1,15 +1,15 @@
 # calculator chart
 
-Workloads, policies and the Ingress group of the calculator backend (release `calculator`, namespace `calculator`).
-Installed by `scripts/helm_deploy.sh` (task 4.7) from the verified source archive.
+Workloads, policies and the Ingress objects (own load balancer) of the calculator backend (release `calculator`, namespace `calculator`).
+Deployed by Argo CD (the `calculator` Application renders it from the verified source archive at the recorded commit).
 
 ```
 helm template calculator chart -f chart/values-dev.yaml --namespace calculator \
   --set-string image.repository=... --set-string image.digest=sha256:... \
   --set-string app.alertsTopicArn=... --set-string app.appSecretArn=... --set-string app.masterSecretArn=... \
   --set-string app.dbHost=... --set-string app.dbInstanceHost=... \
-  --set-string ingress.certificateArn=... --set-string ingress.securityGroupId=... \
-  --set-string ingress.accessLogs.bucket=... (optional) --set-string auth.userPoolId=... --set-string auth.appClientId=...
+  --set-string ingress.certificateArn=... --set-string ingress.securityGroupId=... --set-string ingress.backendSecurityGroupId=... \
+  --set-string auth.userPoolId=... --set-string auth.appClientId=...
 ```
 
 Prod also needs `ingress.wafAclArn` (the render stops without it). Tests: `python -m pytest chart/tests -q`
@@ -17,23 +17,27 @@ Prod also needs `ingress.wafAclArn` (the render stops without it). Tests: `pytho
 
 ## Notes
 
-- **Access logs.** `ingress.accessLogs.bucket` is optional: when it is empty the load balancer gets no access-log
-  attributes (only `drop_invalid_header_fields`). The log bucket belongs to the storage stack (task 5.1), so the
-  first deployments run without it; the deployment script passes the bucket once the stack exists.
+- **Load balancer settings.** Scheme, TLS policy, load balancer attributes (access logs, invalid header fields) and
+  the tags come from the IngressClassParams of the platform class `alb-calculator`; the ingress guard refuses the
+  matching annotations, so the chart sets none of them.
 
 - **Namespace.** Helm cannot store the release in a namespace that does not exist, and `--create-namespace` creates one
   the release cannot adopt. Apply `helm template --show-only templates/namespace.yaml` (it carries the Helm ownership
-  metadata) before `helm upgrade --install`; the release then adopts it. `namespace.create=false` skips it.
-- **Migration.** `templates/migrate-job.yaml` renders one Job named `migrate-<migrate.runId>` (release revision when
-  empty). It needs the namespace and the `migrate` service account, so it is not a hook. To run it before the release,
-  render `namespace.yaml`, `serviceaccounts.yaml`, `migrate-networkpolicy.yaml` and `migrate-job.yaml` with `--show-only`;
-  pass `--set migrate.enabled=false` to the release so the Job is not created twice. `migrate-networkpolicy.yaml` is not
-  conditional on `migrate.enabled`: the release keeps the egress of the Job next to `default-deny-all` and adopts it.
+  metadata) before `helm upgrade --install`; the release then adopts it. `namespace.create=false` skips it (Argo CD path: the namespace is created beforehand with its Pod Security labels).
+- **Migration.** Three Argo CD PreSync hooks, all with delete policy `BeforeHookCreation` (kept between syncs):
+  `templates/migrate-serviceaccount.yaml` (wave -2), `templates/migrate-networkpolicy.yaml` (wave -1, rendered whatever
+  `migrate.enabled` says, selects only the migration pods) and `templates/migrate-job.yaml` (wave 0, one Job named
+  `migrate-<migrate.runId>`, release revision when empty; `activeDeadlineSeconds` 100, no TTL, explicit requests and
+  limits because the first sync runs before the ResourceQuota exists). None carries Helm ownership annotations. Plain
+  `helm` ignores the hook annotations and renders the three objects as ordinary resources; `migrate.enabled=false`
+  omits only the Job.
 - **IngressGroup and authentication.** Two Ingress objects share `group.name`. `jwt-validation` is read from the
   annotations of each Ingress and applied only to the rules of that Ingress (controller v3.6.0, annotation table:
   merge behaviour "N/A", not Exclusive), so one object can be authenticated and the other not. Annotations that
-  configure the load balancer or listeners are Exclusive: both objects carry identical text. The preflight object has
-  `group.order` 10, the authenticated one 20 (smaller is evaluated first).
+  configure the load balancer or listeners are Exclusive: both objects carry identical text. The objects carry no
+  `group.order` (the ingress guard refuses it), so the controller orders their rules by namespace/name: the objects are
+  named `calculator-a-preflight` and `calculator-b-api` so that the OPTIONS rules sort before the authenticated ones
+  (a test asserts the order).
 - **OPTIONS-only rule.** The unauthenticated Ingress adds `conditions.<service>` with `http-request-method` =
   `OPTIONS` for every service it routes to (the annotation name must equal the service name). The authenticated Ingress
   has no method condition, so every other method on the same paths hits `jwt-validation`; `pathType: Exact` leaves

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
@@ -15,6 +16,18 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 REPO = SCRIPTS.parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+
+
+def find_bash() -> str | None:
+    """A POSIX bash. The WSL launcher in System32 is not usable here."""
+    for candidate in (shutil.which("bash"), r"C:\Program Files\Git\bin\bash.exe"):
+        if candidate and "system32" not in candidate.lower() and Path(candidate).exists():
+            return candidate
+    return None
+
+
+BASH = find_bash()
+needs_bash = pytest.mark.skipif(BASH is None, reason="bash is not available")
 
 
 class Reply:
@@ -63,6 +76,13 @@ class FakeCli:
         if not isinstance(reply, Reply):
             reply = Reply(reply)
         return subprocess.CompletedProcess(command, reply.returncode, reply.stdout, reply.stderr)
+
+
+@pytest.fixture(autouse=True)
+def sam_bucket(monkeypatch: pytest.MonkeyPatch) -> str:
+    """The workflow exports the add-ons artifacts bucket name; tests use a fake one."""
+    monkeypatch.setenv("SAM_ARTIFACT_BUCKET", "bckt-test-artifacts")
+    return "bckt-test-artifacts"
 
 
 @pytest.fixture

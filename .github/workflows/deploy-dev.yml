@@ -1,16 +1,9 @@
 name: Deploy DEV
 
-# Infrastructure-only subset of task 4.8: the base stacks (security, network, registry, scheduler, database,
-# rotation) are deployed to dev with real change sets. The owner starts it by hand.
-# TODO (task 4.8): enable the push trigger on develop (add `push: branches: [develop]`) once the application
-# is deployable. It is deliberately absent now.
+# Deploys the calculator to dev: CI first, then the reusable deploy.yml. The owner starts it by hand; the platform of
+# dev must already be deployed (its contract parameters /platform/dev/... are checked before any change set).
 on:
   workflow_dispatch:
-    inputs:
-      ignore_nat_window:
-        description: "Deploy even outside 08:00-20:30 Panama, when the NAT gateway may be down (the cluster stack can fail)"
-        type: boolean
-        default: false
 
 permissions:
   id-token: write
@@ -30,8 +23,3 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       environment: dev
-      ignore_nat_window: ${{ inputs.ignore_nat_window }}
-    secrets:
-      ROLE_ARN: ${{ secrets.ROLE_ARN }}
-      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
-      SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}

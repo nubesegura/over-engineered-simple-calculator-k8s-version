@@ -20,8 +20,6 @@ ROUTES = {
 TEMPLATES = sorted((CHART / "templates").glob("*"))
 ALLOWED_KINDS = {
     "Namespace",
-    "ResourceQuota",
-    "LimitRange",
     "ServiceAccount",
     "Deployment",
     "Service",
@@ -87,7 +85,7 @@ def test_every_profile_has_requests_and_limits() -> None:
     for name, profile in profiles.items():
         for section in ("requests", "limits"):
             assert profile[section]["cpu"] and profile[section]["memory"], f"{name}.{section}"
-    assert profiles["calc"]["requests"]["cpu"] == "250m"
+    assert profiles["calc"]["requests"]["cpu"] == "100m"
 
 
 @pytest.mark.parametrize("env", ["dev", "prod"])
@@ -102,12 +100,10 @@ def test_environment_files_only_hold_environment_values(env: str) -> None:
         "network.databaseCidrs",
         "ingress.wafAclArn",
         "ingress.wafRequired",
-        "quota.limitsCpu",
-        "quota.limitsMemory",
     }
     base = flatten(load("values.yaml"))
     for key in flatten(load(f"values-{env}.yaml")):
-        assert key in allowed or key.startswith("resourceProfiles."), key
+        assert key in allowed, key
         assert key in base, f"{key} is not a key of values.yaml"
 
 
@@ -119,30 +115,19 @@ def test_environments_set_the_expected_differences() -> None:
     assert prod["ingress"]["wafRequired"] is True
 
 
-def test_environment_vpc_cidr_matches_the_parameters() -> None:
-    import json
-
-    for env in ("dev", "prod"):
-        parameters = json.loads((CHART.parent / "parameters" / f"{env}.json").read_text(encoding="utf-8"))
-        assert load(f"values-{env}.yaml")["network"]["vpcCidr"] == parameters["Parameters"]["VpcCidr"]
-
-
-def test_environment_subnet_cidrs_are_the_slices_of_the_vpc_range() -> None:
+@pytest.mark.parametrize("env", ["dev", "prod"])
+def test_environment_subnet_cidrs_lie_inside_the_vpc_range(env: str) -> None:
+    # The VPC belongs to the platform (VpcCidr is no longer a parameter of this repository), so the chart can only
+    # promise that its own CIDR values are consistent with each other.
     import ipaddress
-    import json
 
-    # Fn::Cidr [VpcCidr, 13, 8] in templates/network.yaml: public subnets are slices 1 and 2, private 11 and 12
-    for env in ("dev", "prod"):
-        parameters = json.loads((CHART.parent / "parameters" / f"{env}.json").read_text(encoding="utf-8"))
-        slices = [str(n) for n in ipaddress.ip_network(parameters["Parameters"]["VpcCidr"]).subnets(new_prefix=24)]
-        network = load(f"values-{env}.yaml")["network"]
-        assert network["albCidrs"] == [slices[1], slices[2]]
-        assert network["databaseCidrs"] == [slices[11], slices[12]]
-    template = (CHART.parent / "templates" / "network.yaml").read_text(encoding="utf-8")
-    assert "CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 13, 8]]" in template  # PublicSubnetA
-    assert "CidrBlock: !Select [2, !Cidr [!Ref VpcCidr, 13, 8]]" in template  # PublicSubnetB
-    assert "CidrBlock: !Select [11, !Cidr [!Ref VpcCidr, 13, 8]]" in template  # PrivateSubnetA
-    assert "CidrBlock: !Select [12, !Cidr [!Ref VpcCidr, 13, 8]]" in template  # PrivateSubnetB
+    network = load(f"values-{env}.yaml")["network"]
+    vpc = ipaddress.IPv4Network(network["vpcCidr"])
+    subnets = [ipaddress.IPv4Network(cidr) for cidr in network["albCidrs"] + network["databaseCidrs"]]
+    assert len(subnets) == 4
+    assert all(subnet.subnet_of(vpc) for subnet in subnets)
+    assert len(set(subnets)) == len(subnets)
+    assert not any(a.overlaps(b) for i, a in enumerate(subnets) for b in subnets[i + 1 :])
 
 
 def test_chart_files_have_no_account_ids_or_secrets() -> None:
@@ -178,11 +163,89 @@ def test_files_are_utf8_with_lf() -> None:
             data.decode("utf-8")
 
 
-@pytest.mark.parametrize("template", ["namespace.yaml", "serviceaccounts.yaml", "migrate-networkpolicy.yaml"])
-def test_resources_applied_before_the_release_carry_the_helm_ownership_metadata(template: str) -> None:
-    """The namespace and the service accounts are applied with kubectl before `helm install`: without the Helm
-    ownership annotations the release refuses to adopt them (found by the first real deployment)."""
+def test_namespace_keeps_the_helm_ownership_metadata() -> None:
+    """The namespace is applied with kubectl before `helm install` in the CodeBuild path: without the Helm ownership
+    annotations the release refuses to adopt it."""
+    text = (CHART / "templates" / "namespace.yaml").read_text(encoding="utf-8")
+    assert "meta.helm.sh/release-name: {{ " in text
+    assert "meta.helm.sh/release-namespace: {{ " in text
+
+
+@pytest.mark.parametrize("template", ["migrate-serviceaccount.yaml", "migrate-networkpolicy.yaml", "migrate-job.yaml"])
+def test_migration_templates_are_argocd_presync_hooks_without_helm_ownership(template: str) -> None:
     text = (CHART / "templates" / template).read_text(encoding="utf-8")
-    assert "meta.helm.sh/release-name: {{ " in text, template
-    assert "meta.helm.sh/release-namespace: {{ " in text, template
-    assert "managed-by" in text or "calc.labels" in text, template
+    assert "argocd.argoproj.io/hook: PreSync" in text, template
+    assert "argocd.argoproj.io/hook-delete-policy: BeforeHookCreation" in text, template
+    assert "meta.helm.sh/" not in text, template
+
+
+def test_migrate_values_have_the_job_deadline_and_no_ttl() -> None:
+    migrate = load("values.yaml")["migrate"]
+    assert migrate["activeDeadlineSeconds"] == 100 and "ttlSecondsAfterFinished" not in migrate
+
+
+def test_ingress_values_hold_the_class_and_no_group_or_security_group_value() -> None:
+    ingress = load("values.yaml")["ingress"]
+    assert ingress["className"] == "alb-calculator"
+    assert not {"groupName", "preflightOrder", "authOrder"} & ingress.keys()
+    # the platform security groups are supplied by the pipeline: nothing is stored in the repository
+    assert ingress["securityGroupId"] == "" and ingress["backendSecurityGroupId"] == ""
+
+
+# Annotations that the platform ingress guard refuses (the IngressClass carries scheme, ssl policy, tags and the
+# load balancer attributes) and the ones that still conflict with the guard (kept until the platform decides).
+CLASS_OWNED = ("scheme", "ssl-policy", "load-balancer-attributes", "tags")
+STILL_CONFLICTING = ("jwt-validation", "conditions.")
+
+
+def ingress_template_text() -> str:
+    return "".join(
+        (CHART / "templates" / name).read_text(encoding="utf-8") for name in ("ingress.yaml", "_helpers.tpl")
+    )
+
+
+@pytest.mark.parametrize("key", CLASS_OWNED)
+def test_templates_do_not_set_the_annotations_the_ingress_class_owns(key: str) -> None:
+    assert f"alb.ingress.kubernetes.io/{key}:" not in ingress_template_text()
+
+
+def test_alb_annotations_are_in_the_guard_allowlist_except_the_known_conflicts() -> None:
+    allowed = {
+        "listen-ports",
+        "ssl-redirect",
+        "certificate-arn",
+        "target-type",
+        "backend-protocol",
+        "load-balancer-name",
+        "manage-backend-security-group-rules",
+        "security-groups",
+        "wafv2-acl-arn",
+    }
+    used = set(re.findall(r"alb\.ingress\.kubernetes\.io/([a-z0-9.-]+)", ingress_template_text()))
+    refused = {key for key in used if key not in allowed and not key.startswith("healthcheck-")}
+    assert {key.rstrip(".") for key in refused} == {key.rstrip(".") for key in STILL_CONFLICTING}
+
+
+def test_ingress_values_hold_no_value_for_what_the_class_owns() -> None:
+    values = load("values.yaml")
+    assert not {"sslPolicy", "accessLogs"} & values["ingress"].keys()
+    assert "tags" not in values["ingress"]
+
+
+def test_ingress_names_sort_the_preflight_before_the_authenticated_object() -> None:
+    """Without group.order the controller sorts rules by namespace/name: OPTIONS must be matched before the JWT rule."""
+    text = (CHART / "templates" / "ingress.yaml").read_text(encoding="utf-8")
+    names = re.findall(r"^  name: (\S+)$", text, flags=re.MULTILINE)
+    assert names == ["calculator-a-preflight", "calculator-b-api"]
+    assert sorted(names) == names
+
+
+def test_the_chart_holds_no_quota_and_no_limit_range_because_the_platform_registration_owns_them() -> None:
+    assert not (CHART / "templates" / "quota.yaml").exists()
+    values = load("values.yaml")
+    assert "quota" not in values and "limitRange" not in values
+    assert "quota" not in load("values-prod.yaml") and "quota" not in load("values-dev.yaml")
+    for template in TEMPLATES:
+        if template.is_file():
+            assert "kind: ResourceQuota" not in template.read_text("utf-8")
+            assert "kind: LimitRange" not in template.read_text("utf-8")

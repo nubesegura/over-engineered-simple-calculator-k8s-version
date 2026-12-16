@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-REPO_NAME = "over-engineered-simple-calculator-aws-eks-version"
+REPO_NAME = "over-engineered-simple-calculator-k8s-version"
 MANDATORY_TAGS = ("team-owner", "project-name", "app-name", "repo-name", "env-type")
 # Names that AWS services and the controllers generate; the five tags are still required on them.
 GENERATED_NAME_PREFIXES = ("k8s-", "eks-", "rds!", "default", "AWSServiceRole")

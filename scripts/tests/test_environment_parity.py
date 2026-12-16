@@ -7,10 +7,10 @@ import re
 from typing import Any
 
 import pytest
+from calc_cfn import load_template
 from conftest import REPO
-from test_templates_m1 import load_cfn
 
-TEMPLATES = REPO / "templates"
+TEMPLATES = REPO / "aws" / "templates"
 ENV_LITERAL = re.compile(r"^(dev|prod)$")
 
 
@@ -51,7 +51,7 @@ def test_chart_has_one_set_of_templates_and_two_environment_value_files() -> Non
 @pytest.mark.parametrize("template", sorted(p.name for p in TEMPLATES.glob("*.yaml")))
 def test_environment_is_only_read_from_the_env_type_parameter(template: str) -> None:
     """A template may compare EnvType with a literal (a condition); it never hard-codes an environment elsewhere."""
-    body = load_cfn(template)
+    body = load_template(template.removesuffix(".yaml"))
     assert body["Parameters"]["EnvType"]["AllowedValues"] == ["dev", "prod"]
     for node in walk(body.get("Resources", {})):
         if isinstance(node, str):
@@ -62,3 +62,13 @@ def test_environment_is_only_read_from_the_env_type_parameter(template: str) -> 
             operands = [left, right]
             if any(isinstance(o, str) and ENV_LITERAL.match(o) for o in operands):
                 assert {"Ref": "EnvType"} in operands, f"{template}: literal compared with something else than EnvType"
+
+
+def test_the_units_run_in_the_design_order_with_the_alarms_last_in_both_environments() -> None:
+    """Calculator deploy order of the design: the alarms need the load balancer, which exists only after the release."""
+    data = json.loads((TEMPLATES / "stacks.json").read_text(encoding="utf-8"))
+    for env, entries in data["environments"].items():
+        units = [e["unit"] for e in entries]
+        assert units == ["security", "network", "registry", "database", "rotation", "identity", "storage", "alarms"], (
+            env
+        )

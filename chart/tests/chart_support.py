@@ -33,7 +33,7 @@ DEPLOY_VALUES: dict[str, str] = {
     "app.dbInstanceHost": "instance.example.invalid",
     "ingress.certificateArn": "arn:aws:acm:us-east-2:123456789012:certificate/example",
     "ingress.securityGroupId": "sg-0123456789abcdef0",
-    "ingress.accessLogs.bucket": "example-alb-logs",
+    "ingress.backendSecurityGroupId": "sg-0fedcba9876543210",
     "ingest.queueUrl": "https://sqs.us-east-2.amazonaws.com/123456789012/example-ingest",
     "ingest.bucketName": "example-ingest-bucket",
     "auth.userPoolId": POOL_ID,

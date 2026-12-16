@@ -84,7 +84,11 @@ def test_log_delivery_is_limited_to_the_regional_account_and_one_prefix(
     allow = statement(document, "LoadBalancerLogDelivery")
     assert allow["Action"] == "s3:PutObject"
     assert "${ElbLogDeliveryAccountId}" in allow["Principal"]["AWS"]["Fn::Sub"]
-    assert allow["Resource"]["Fn::Sub"].endswith("/alb/AWSLogs/${AWS::AccountId}/*")
+    # the platform class sets no prefix (logs land under AWSLogs/), a prefixed delivery stays allowed; own account only
+    assert [r["Fn::Sub"] for r in allow["Resource"]] == [
+        "${AlbLogBucket.Arn}/AWSLogs/${AWS::AccountId}/*",
+        "${AlbLogBucket.Arn}/alb/AWSLogs/${AWS::AccountId}/*",
+    ]
     # the only Allow statement; no wildcard principal gets anything
     assert [s["Sid"] for s in document["Statement"] if s["Effect"] == "Allow"] == ["LoadBalancerLogDelivery"]
 
@@ -120,8 +124,7 @@ def test_queues_are_encrypted_and_redrive_after_the_configured_receives(
     storage: dict[str, Any],
 ) -> None:
     for name in ("IngestQueue", "DeadLetterQueue"):
-        key = props(storage, name)["KmsMasterKeyId"]["Fn::ImportValue"]["Fn::Sub"]
-        assert key.endswith(":DataKeyAlias"), name
+        assert props(storage, name)["KmsMasterKeyId"] == {"Ref": "DataKeyAlias"}, name
     redrive = props(storage, "IngestQueue")["RedrivePolicy"]
     assert redrive["deadLetterTargetArn"] == {"Fn::GetAtt": ["DeadLetterQueue", "Arn"]}
     assert redrive["maxReceiveCount"] == {"Ref": "MaxReceiveCount"}
@@ -167,13 +170,18 @@ def test_ingest_role_trust_and_association(storage: dict[str, Any]) -> None:
     trust = props(storage, "IngestRole")["AssumeRolePolicyDocument"]["Statement"][0]
     assert trust["Principal"] == {"Service": "pods.eks.amazonaws.com"}
     assert sorted(trust["Action"]) == ["sts:AssumeRole", "sts:TagSession"]
-    assert trust["Condition"] == {"StringEquals": {"aws:SourceAccount": {"Ref": "AWS::AccountId"}}}
+    assert trust["Condition"] == {
+        "StringEquals": {
+            "aws:SourceAccount": {"Ref": "AWS::AccountId"},
+            "aws:RequestTag/kubernetes-namespace": {"Ref": "Namespace"},
+            "aws:RequestTag/kubernetes-service-account": {"Ref": "IngestServiceAccount"},
+            "aws:RequestTag/eks-cluster-name": {"Ref": "ClusterName"},
+        }
+    }
     association = props(storage, "IngestAssociation")
-    assert (association["Namespace"], association["ServiceAccount"]) == (
-        "calculator",
-        "ingest",
-    )
-    assert association["ClusterName"]["Fn::ImportValue"]["Fn::Sub"].endswith("-cluster-${EnvType}:ClusterName")
+    assert association["Namespace"] == {"Ref": "Namespace"}  # the namespace of the platform contract
+    assert association["ServiceAccount"] == {"Ref": "IngestServiceAccount"}
+    assert association["ClusterName"] == {"Ref": "ClusterName"}  # /platform/<env>/cluster/name
     assert association["RoleArn"] == {"Fn::GetAtt": ["IngestRole", "Arn"]}
 
 
@@ -187,14 +195,12 @@ def test_ingest_role_is_scoped_to_its_queue_prefixes_and_secret(
         assert s["Resource"] != "*"
         assert not any(str(a).endswith(":*") for a in as_list(s["Action"])), s["Sid"]
     secret = statement(document, "ReadTheApplicationSecret")
-    assert secret["Resource"]["Fn::ImportValue"]["Fn::Sub"].endswith(":AppSecretArn")  # never the master secret
+    assert secret["Resource"] == {"Ref": "AppSecretArn"}  # never the master secret
     assert "MasterSecretArn" not in json.dumps(document)
     assert statement(document, "ReceiveFromTheIngestQueue")["Resource"] == {"Fn::GetAtt": ["IngestQueue", "Arn"]}
     assert "sqs:SendMessage" not in json.dumps(document)
     publish = statement(document, "PublishToTheAlertsTopic")
-    assert publish["Action"] == "sns:Publish" and publish["Resource"]["Fn::ImportValue"]["Fn::Sub"].endswith(
-        ":AlertsTopicArn"
-    )
+    assert publish["Action"] == "sns:Publish" and publish["Resource"] == {"Ref": "AlertsTopicArn"}
     # objects are read and removed under incoming/ only; results are written under three other prefixes only
     assert statement(document, "ReadAndRemoveIncomingFiles")["Resource"]["Fn::Sub"].endswith("/incoming/*")
     writes = statement(document, "WriteResultsAndMovedFiles")
@@ -215,9 +221,7 @@ def test_ingest_role_kms_access_is_by_alias_and_service(
         if not any(str(a).startswith("kms:") for a in as_list(s["Action"])):
             continue
         condition = s["Condition"]
-        assert condition["ForAnyValue:StringEquals"]["kms:ResourceAliases"][0]["Fn::ImportValue"]["Fn::Sub"].endswith(
-            ":DataKeyAlias"
-        )
+        assert condition["ForAnyValue:StringEquals"]["kms:ResourceAliases"] == [{"Ref": "DataKeyAlias"}]
         services.add(condition["StringEquals"]["kms:ViaService"]["Fn::Sub"].split(".")[0])
         assert not {a.lower() for a in map(str, as_list(s["Action"]))} & {
             "kms:createalias",
@@ -227,13 +231,13 @@ def test_ingest_role_kms_access_is_by_alias_and_service(
     assert services == {"secretsmanager", "sqs", "s3", "sns"}
 
 
-def test_storage_unit_is_after_the_cluster_and_before_alarms() -> None:
-    stacks = json.loads((REPO / "templates" / "stacks.json").read_text(encoding="utf-8"))
+def test_storage_unit_is_after_the_identity_unit_and_before_alarms() -> None:
+    stacks = json.loads((REPO / "aws" / "templates" / "stacks.json").read_text(encoding="utf-8"))
     for env in ENVS:
         units = [u["unit"] for u in stacks["environments"][env]]
-        assert units.index("cluster") < units.index("storage") < units.index("alarms")
+        assert units.index("identity") < units.index("storage") < units.index("alarms")
         (entry,) = [u for u in stacks["environments"][env] if u["unit"] == "storage"]
-        assert entry["template"] == "templates/storage.yaml" and entry["sam"] is False
+        assert entry["template"] == "aws/templates/storage.yaml" and entry["sam"] is False
         assert "onlyIf" not in entry and "allowReplacement" not in entry
 
 
@@ -242,6 +246,7 @@ def test_every_parameter_without_default_has_a_value_in_the_parameter_file(
     env: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SUPPORT_EMAIL", "owner@example.invalid")
+    monkeypatch.setenv("CFN_PARAM_ElbLogDeliveryAccountId", "000000000000")  # a GitHub variable in the workflow
     given = {
         p["ParameterKey"]: p["ParameterValue"] for p in cfn_deploy.stack_parameters(env, TEMPLATES / "storage.yaml")
     }

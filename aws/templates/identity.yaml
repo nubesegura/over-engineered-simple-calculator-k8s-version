@@ -1,0 +1,271 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Identity stack of the calculator: one IAM role per workload with its EKS Pod Identity association (calc = add,
+  subtract, multiply, divide; history; migrate). Each role reads only secrets of this application and uses only the
+  data key of this application (by key ARN, alias and service). The ingest role belongs to the storage stack. The
+  node role is the platform's and gets no application permission.
+
+Parameters:
+  EnvType:
+    Type: String
+    AllowedValues: [dev, prod]
+  Context:
+    Type: String
+    Default: oecalc
+    AllowedPattern: "^[a-z0-9]+$"
+  RegionCode:
+    Type: String
+    AllowedPattern: "^[a-z0-9]+$"
+  ClusterName:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: Name of the platform cluster (platform contract /platform/<env>/cluster/name)
+  Namespace:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: Kubernetes namespace of the application (platform contract /platform/<env>/apps/calculator/namespace)
+  CalcServiceAccount:
+    Type: String
+    Default: calc
+    AllowedPattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    Description: Name of the Kubernetes service account of the calc workload (the chart must use exactly this name)
+  HistoryServiceAccount:
+    Type: String
+    Default: history
+    AllowedPattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    Description: Name of the Kubernetes service account of the history workload (the chart must use exactly this name)
+  MigrateServiceAccount:
+    Type: String
+    Default: migrate
+    AllowedPattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    Description: Name of the Kubernetes service account of the migrate workload (the chart must use exactly this name)
+  AppSecretArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: ARN of the application secret (SSM name published by the database stack)
+  CursorSecretArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: ARN of the history cursor key secret (SSM name published by the database stack)
+  MasterSecretArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: ARN of the master secret (SSM name published by the database stack)
+  AlertsTopicArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: ARN of the alerts topic (SSM name published by the security stack)
+  DataKeyAlias:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: Alias of the data key of this application (SSM name published by the security stack)
+  DataKeyArn:
+    Type: AWS::SSM::Parameter::Value<String>
+    Description: ARN of the data key of this application (SSM name published by the security stack)
+
+Resources:
+  # calc: the four operation services; reads the application secret and publishes alerts
+  CalcRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "iamr-${RegionCode}-${Context}-eks-calc-${EnvType}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: pods.eks.amazonaws.com
+            Action:
+              - sts:AssumeRole
+              - sts:TagSession
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:RequestTag/kubernetes-namespace: !Ref Namespace
+                aws:RequestTag/kubernetes-service-account: !Ref CalcServiceAccount
+                aws:RequestTag/eks-cluster-name: !Ref ClusterName
+      Tags:
+        - Key: Name
+          Value: !Sub "iamr-${RegionCode}-${Context}-eks-calc-${EnvType}"
+
+  CalcRolePolicy:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      PolicyName: !Sub "iamp-${RegionCode}-${Context}-eks-calc-${EnvType}"
+      RoleName: !Ref CalcRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadTheApplicationSecret
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref AppSecretArn
+          - Sid: DecryptTheSecretThroughSecretsManager
+            Effect: Allow
+            Action: kms:Decrypt
+            Resource: !Ref DataKeyArn
+            Condition:
+              ForAnyValue:StringEquals:
+                kms:ResourceAliases:
+                  - !Ref DataKeyAlias
+              StringEquals:
+                kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+          - Sid: PublishToTheAlertsTopic
+            Effect: Allow
+            Action: sns:Publish
+            Resource: !Ref AlertsTopicArn
+          - Sid: UseTheDataKeyThroughSns
+            Effect: Allow
+            Action:
+              - kms:GenerateDataKey
+              - kms:Decrypt
+            Resource: !Ref DataKeyArn
+            Condition:
+              ForAnyValue:StringEquals:
+                kms:ResourceAliases:
+                  - !Ref DataKeyAlias
+              StringEquals:
+                kms:ViaService: !Sub "sns.${AWS::Region}.amazonaws.com"
+
+  CalcAssociation:
+    Type: AWS::EKS::PodIdentityAssociation
+    Properties:
+      ClusterName: !Ref ClusterName
+      Namespace: !Ref Namespace
+      ServiceAccount: !Ref CalcServiceAccount
+      RoleArn: !GetAtt CalcRole.Arn
+
+  # history: reads the application secret and the cursor key secret and publishes alerts
+  HistoryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "iamr-${RegionCode}-${Context}-eks-history-${EnvType}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: pods.eks.amazonaws.com
+            Action:
+              - sts:AssumeRole
+              - sts:TagSession
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:RequestTag/kubernetes-namespace: !Ref Namespace
+                aws:RequestTag/kubernetes-service-account: !Ref HistoryServiceAccount
+                aws:RequestTag/eks-cluster-name: !Ref ClusterName
+      Tags:
+        - Key: Name
+          Value: !Sub "iamr-${RegionCode}-${Context}-eks-history-${EnvType}"
+
+  HistoryRolePolicy:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      PolicyName: !Sub "iamp-${RegionCode}-${Context}-eks-history-${EnvType}"
+      RoleName: !Ref HistoryRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadTheApplicationSecret
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref AppSecretArn
+          - Sid: ReadTheCursorSecret
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref CursorSecretArn
+          - Sid: DecryptTheSecretThroughSecretsManager
+            Effect: Allow
+            Action: kms:Decrypt
+            Resource: !Ref DataKeyArn
+            Condition:
+              ForAnyValue:StringEquals:
+                kms:ResourceAliases:
+                  - !Ref DataKeyAlias
+              StringEquals:
+                kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+          - Sid: PublishToTheAlertsTopic
+            Effect: Allow
+            Action: sns:Publish
+            Resource: !Ref AlertsTopicArn
+          - Sid: UseTheDataKeyThroughSns
+            Effect: Allow
+            Action:
+              - kms:GenerateDataKey
+              - kms:Decrypt
+            Resource: !Ref DataKeyArn
+            Condition:
+              ForAnyValue:StringEquals:
+                kms:ResourceAliases:
+                  - !Ref DataKeyAlias
+              StringEquals:
+                kms:ViaService: !Sub "sns.${AWS::Region}.amazonaws.com"
+
+  HistoryAssociation:
+    Type: AWS::EKS::PodIdentityAssociation
+    Properties:
+      ClusterName: !Ref ClusterName
+      Namespace: !Ref Namespace
+      ServiceAccount: !Ref HistoryServiceAccount
+      RoleArn: !GetAtt HistoryRole.Arn
+
+  # migrate: the only workload that reads the master secret; it sets the password of the application user from the application secret
+  MigrateRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "iamr-${RegionCode}-${Context}-eks-migrate-${EnvType}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: pods.eks.amazonaws.com
+            Action:
+              - sts:AssumeRole
+              - sts:TagSession
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:RequestTag/kubernetes-namespace: !Ref Namespace
+                aws:RequestTag/kubernetes-service-account: !Ref MigrateServiceAccount
+                aws:RequestTag/eks-cluster-name: !Ref ClusterName
+      Tags:
+        - Key: Name
+          Value: !Sub "iamr-${RegionCode}-${Context}-eks-migrate-${EnvType}"
+
+  MigrateRolePolicy:
+    Type: AWS::IAM::RolePolicy
+    Properties:
+      PolicyName: !Sub "iamp-${RegionCode}-${Context}-eks-migrate-${EnvType}"
+      RoleName: !Ref MigrateRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadTheMasterSecret
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref MasterSecretArn
+          - Sid: ReadTheApplicationSecret
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Ref AppSecretArn
+          - Sid: DecryptTheSecretThroughSecretsManager
+            Effect: Allow
+            Action: kms:Decrypt
+            Resource: !Ref DataKeyArn
+            Condition:
+              ForAnyValue:StringEquals:
+                kms:ResourceAliases:
+                  - !Ref DataKeyAlias
+              StringEquals:
+                kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+
+  MigrateAssociation:
+    Type: AWS::EKS::PodIdentityAssociation
+    Properties:
+      ClusterName: !Ref ClusterName
+      Namespace: !Ref Namespace
+      ServiceAccount: !Ref MigrateServiceAccount
+      RoleArn: !GetAtt MigrateRole.Arn
+
+Outputs:
+  CalcRoleArn:
+    Value: !GetAtt CalcRole.Arn
+  HistoryRoleArn:
+    Value: !GetAtt HistoryRole.Arn
+  MigrateRoleArn:
+    Value: !GetAtt MigrateRole.Arn

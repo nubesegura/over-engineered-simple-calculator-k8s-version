@@ -1,10 +1,12 @@
 name: CI
 
 # Quality gates for pull requests and pushes. No deploy step lives in this file.
+# Same commands as the developer runs from the repository root. Paths follow the application layout of spec 003
+# (aws/templates, aws/parameters, chart, src, scripts); platform checks live in the platform repository.
 on:
   pull_request:
   push:
-  workflow_call: # reused by the deploy workflows (task 4.8)
+  workflow_call: # reused by the deploy workflows (M4.5)
 
 permissions:
   contents: read
@@ -21,12 +23,13 @@ env:
   # linux-amd64 (runner) archive; the build project pins the linux-arm64 one (f14e804d...) from the same release
   HELM_AMD64_SHA256: "1e4ab49e429626cf6c6958d914248b78c9730803c2751b87627e171dc800e7bb"
   PIP_AUDIT_VERSION: "2.10.1"
-  # postgres:17.11 pinned by the digest of its multi-architecture manifest (resolved from Docker Hub, 2026-10)
-  POSTGRES_IMAGE: "postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
+  # postgres:17.11 pinned by the digest of its multi-architecture manifest (resolved from Docker Hub, 2026-10).
+  # Pulled from the ECR Public mirror of the Docker official image (same digest) to avoid Docker Hub anonymous pull limits.
+  POSTGRES_IMAGE: "public.ecr.aws/docker/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
 
 jobs:
   iac:
-    name: IaC (cfn-lint, sam validate, parameter and template tests)
+    name: IaC (cfn-lint, sam validate, parameter and template tests, scripts)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -45,38 +48,42 @@ jobs:
           python -m pip install --disable-pip-version-check -r scripts/requirements-dev.txt
           python -m pip install --disable-pip-version-check "cfn-lint==${CFN_LINT_VERSION}" "aws-sam-cli==${SAM_CLI_VERSION}"
 
-      - name: Install helm (pinned, checksum verified) and shellcheck
+      - name: Install shellcheck
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/helm.tgz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_AMD64_SHA256}  $RUNNER_TEMP/helm.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/helm.tgz" -C "$RUNNER_TEMP" linux-amd64/helm
-          sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
-          helm version --short
           command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
           shellcheck --version
 
-      - name: Shellcheck (deployment scripts)
-        run: shellcheck scripts/*.sh
+      - name: Shellcheck (load test script)
+        run: shellcheck -S warning scripts/loadtest/run.sh
 
       - name: cfn-lint (every template)
-        run: cfn-lint --regions us-east-2 -- templates/*.yaml
+        run: cfn-lint --regions us-east-2 -- aws/templates/*.yaml
 
       - name: SAM validate (lint), dev and prod
         run: |
           set -euo pipefail
           for env in dev prod; do
-            for template in templates/*.yaml; do
-              sam validate --lint --config-env "$env" --region us-east-2 --template-file "$template"
+            for template in aws/templates/*.yaml; do
+              sam validate --lint --config-file ../samconfig.toml --config-env "$env" --region us-east-2 --template-file "$template"
             done
           done
 
-      - name: Deployment scripts and template tests
-        run: python -m pytest scripts/tests -q
+      - name: Deployment scripts and template tests (coverage at least 85 percent)
+        run: python -m pytest scripts/tests -q --cov=scripts --cov-fail-under=85
 
-      - name: NAT scheduler tests (coverage at least 85 percent)
-        working-directory: src/scheduler
-        run: python -m pytest -q
+      - name: No account number or ARN with an account in the parameter files
+        run: |
+          set -euo pipefail
+          for env in dev prod; do
+            if grep -nE '(^|[^0-9])[0-9]{12}([^0-9]|$)|arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:[0-9]{12}' "aws/parameters/${env}.json"; then
+              echo "::error::aws/parameters/${env}.json holds an account number"
+              exit 1
+            fi
+          done
+
+      - name: Migrations contain only transactional SQL
+        run: python scripts/check_migrations_sql.py
 
       - name: Rotation function tests (coverage at least 85 percent)
         working-directory: src/rotation
@@ -91,12 +98,21 @@ jobs:
           ruff format --check .
           mypy app.py
 
-      - name: Ruff and mypy on the scheduler and the deployment scripts
+      - name: No environment file is tracked
         run: |
-          ruff check --config src/scheduler/pyproject.toml src/scheduler scripts
-          ruff format --config src/scheduler/pyproject.toml --check src/scheduler scripts
-          mypy --config-file src/scheduler/pyproject.toml scripts/cfn_deploy.py scripts/iac_owner_guard.py scripts/post_destroy_check.py scripts/run_deploy_build.py scripts/nat_window.py scripts/tests scripts/package_rotation.py scripts/diagrams/workflows/build.py
-          (cd src/scheduler && mypy app.py)
+          set -euo pipefail
+          tracked="$(git ls-files '*.env' '.env' '.env.*' | grep -v -x '.env.example' || true)"
+          if [ -n "$tracked" ]; then
+            echo "::error::An environment file is tracked (file names below)"
+            printf '%s\n' "$tracked"
+            exit 1
+          fi
+
+      - name: Ruff and mypy on the deployment scripts
+        run: |
+          ruff check scripts
+          ruff format --check scripts
+          mypy --config-file pyproject.toml scripts
 
   python-core:
     name: Python core (lint, types, layering, tests with PostgreSQL, audit)
@@ -108,7 +124,7 @@ jobs:
     services:
       postgres:
         # Same image as POSTGRES_IMAGE above (service images cannot read the workflow env).
-        image: postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+        image: public.ecr.aws/docker/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
         env:
           # The tests read pg_authid and use SET ROLE: they need the SUPERUSER of the service (postgres).
           POSTGRES_USER: postgres
@@ -220,7 +236,7 @@ jobs:
               --set-string app.dbInstanceHost=instance.example.invalid \
               --set-string ingress.certificateArn=arn:aws:acm:us-east-2:000000000000:certificate/example \
               --set-string ingress.securityGroupId=sg-0123456789abcdef0 \
-              --set-string ingress.accessLogs.bucket=example-alb-logs \
+              --set-string ingress.backendSecurityGroupId=sg-0fedcba9876543210 \
               --set-string auth.userPoolId=us-east-2_ExamplePool \
               --set-string auth.appClientId=exampleclientid123 \
               "${extra[@]}"
@@ -237,9 +253,9 @@ jobs:
 
       - name: Ruff and mypy on the chart tests
         run: |
-          ruff check --config src/scheduler/pyproject.toml chart/tests
-          ruff format --config src/scheduler/pyproject.toml --check chart/tests
-          mypy --config-file src/scheduler/pyproject.toml chart/tests
+          ruff check chart/tests
+          ruff format --check chart/tests
+          mypy --config-file pyproject.toml chart/tests
 
   image:
     name: Image (build, non-root, dispatcher, health)

@@ -13,18 +13,7 @@ network:
   albCidrs: [10.31.1.0/24, 10.31.2.0/24]   # public subnets (VpcCidr slices 1, 2)
   databaseCidrs: [10.31.11.0/24, 10.31.12.0/24]   # private subnets (slices 11, 12)
 
-resourceProfiles:
-  calc:
-    limits: {cpu: "1", memory: 512Mi}
-  history:
-    limits: {cpu: 500m, memory: 384Mi}
-
-# Regional web ACL attached to the load balancer; the deployment script sets the ARN (WafAclArn parameter)
+# Regional web ACL attached to the load balancer; the registration reads its ARN in CodeBuild from the SSM parameter named by WafAclParameterName
 ingress:
   wafRequired: true
   wafAclArn: ""
-
-# Larger calc/history limits above: four replicas of each plus a surge pod must still fit
-quota:
-  limitsCpu: "24"
-  limitsMemory: 14Gi
