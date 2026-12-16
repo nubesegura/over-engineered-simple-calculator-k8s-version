@@ -23,8 +23,9 @@ env:
   # linux-amd64 (runner) archive; the build project pins the linux-arm64 one (f14e804d...) from the same release
   HELM_AMD64_SHA256: "1e4ab49e429626cf6c6958d914248b78c9730803c2751b87627e171dc800e7bb"
   PIP_AUDIT_VERSION: "2.10.1"
-  # postgres:17.11 pinned by the digest of its multi-architecture manifest (resolved from Docker Hub, 2026-10)
-  POSTGRES_IMAGE: "postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
+  # postgres:17.11 pinned by the digest of its multi-architecture manifest (resolved from Docker Hub, 2026-10).
+  # Pulled from the ECR Public mirror of the Docker official image (same digest) to avoid Docker Hub anonymous pull limits.
+  POSTGRES_IMAGE: "public.ecr.aws/docker/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
 
 jobs:
   iac:
@@ -123,7 +124,7 @@ jobs:
     services:
       postgres:
         # Same image as POSTGRES_IMAGE above (service images cannot read the workflow env).
-        image: postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+        image: public.ecr.aws/docker/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
         env:
           # The tests read pg_authid and use SET ROLE: they need the SUPERUSER of the service (postgres).
           POSTGRES_USER: postgres
