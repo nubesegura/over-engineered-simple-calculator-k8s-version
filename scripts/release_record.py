@@ -15,8 +15,12 @@ its destroy); with no file there is nothing to disable. Equal values: no commit,
 prints the commit id of the configuration repository as `config-commit <sha>` (and writes `config_commit=<sha>` to
 GITHUB_OUTPUT when set). Every printed line passes the redaction filter.
 
-dev commits directly. prod is refused: the owner decision is a pull request in the prod repository (requirement 5.2),
-which task M5.2 adds; until then this script never writes to prod.
+dev commits directly to the branch of the clone. prod (requirement 5.2) never writes to the base branch: the commit goes
+to a new branch `release/<app>-<run id>-<attempt>` and the script opens a pull request against `main` (the clone
+must be on it) with the GitHub REST API (token from GITOPS_TOKEN, required for prod). The script never merges: a person
+reviews and merges. While a release pull request of the app is open, a new one is refused; if the API fails after
+the push, the pushed branch is deleted (or named in the error). Redirects are never followed. It prints
+`config-pr <url>` (and writes `config_pr=<url>` to GITHUB_OUTPUT when set).
 
 Standard library plus the git command line.
 """
@@ -24,11 +28,15 @@ Standard library plus the git command line.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
+from typing import Any
 
 from redaction import redact
 
@@ -45,10 +53,15 @@ HEADER = (
 )
 TOKEN_VARIABLE = "GITOPS_TOKEN"  # noqa: S105 - the name of the variable, not a value
 GITHUB_HOST = "https://github.com"
+API_BASE = "https://api.github.com"
+API_TIMEOUT_SECONDS = 30
+REMOTE_SLUG = re.compile(r"github\.com[/:]([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$")
+ATTEMPT = re.compile(r"[0-9]{1,3}")
 CREDENTIAL_HELPER = '!f() { echo "username=x-access-token"; echo "password=${GITOPS_TOKEN}"; }; f'
 COMMIT_IDENTITY = ("-c", "user.name=calculator-deploy", "-c", "user.email=calculator-deploy@users.noreply.github.com")
 NON_FAST_FORWARD = ("non-fast-forward", "fetch first")
 GIT_TIMEOUT_SECONDS = 120
+PROD_BASE_BRANCH = "main"
 
 
 class RecordError(Exception):
@@ -99,10 +112,8 @@ def read_changes(mode: str) -> dict[str, str]:
 
 
 def check_target(env: str, app: str) -> None:
-    if env != "dev":
-        raise RecordError(
-            "prod is not recorded by this script yet: the prod repository takes a pull request (task M5.2)"
-        )
+    if env == "prod" and not os.environ.get(TOKEN_VARIABLE):
+        raise RecordError(f"{TOKEN_VARIABLE} is required for prod: the pull request is opened with it")
     if not APP.fullmatch(app):
         raise RecordError("the application name has an unexpected format")
 
@@ -172,6 +183,111 @@ def push(workdir: Path, branch: str) -> None:
         raise RecordError(f"git push failed after one rebase: {scrub(retry.stderr.strip())}")
 
 
+def repository_slug(workdir: Path) -> str:
+    """`owner/name` of the configuration repository, read from the origin address (no credentials in it)."""
+    url = git(workdir, "remote", "get-url", "origin").stdout.strip()
+    match = REMOTE_SLUG.search(url)
+    if not match:
+        raise RecordError("the origin of the clone is not a GitHub repository")
+    return match[1]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: the request carries the token and must not travel to another address."""
+
+    def redirect_request(
+        self, req: urllib.request.Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+def call_api(path: str, payload: dict[str, str] | None = None) -> Any:
+    """One GitHub REST API call (token header only; GET without a payload, POST with one); returns the JSON answer."""
+    request = urllib.request.Request(  # noqa: S310 - fixed https API address
+        f"{API_BASE}/repos/{path}",
+        data=json.dumps(payload).encode("utf-8") if payload is not None else None,
+        method="POST" if payload is not None else "GET",
+        headers={
+            "Authorization": f"Bearer {os.environ[TOKEN_VARIABLE]}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "calculator-release-record",
+        },
+    )
+    try:
+        with OPENER.open(request, timeout=API_TIMEOUT_SECONDS) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise RecordError(f"the pull request API refused the call (HTTP {exc.code})") from exc
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        raise RecordError("the pull request could not be opened: no valid answer from the API") from exc
+
+
+def refuse_open_release_pull_request(slug: str, app: str) -> None:
+    """A rerun or a second push must not stack a second pull request on the same file while one waits for review."""
+    pulls = call_api(f"{slug}/pulls?state=open&per_page=100")
+    prefix = f"release/{app}-"
+    for pull in pulls if isinstance(pulls, list) else []:
+        head = pull.get("head", {}).get("ref", "") if isinstance(pull, dict) else ""
+        if head.startswith(prefix):
+            raise RecordError(
+                f"a release pull request of {app} is still open ({pull.get('html_url')}): merge or close it"
+            )
+
+
+def open_pull_request(slug: str, head: str, base: str, title: str, body: str) -> str:
+    """Create the pull request and return its address. Never merges."""
+    answer = call_api(f"{slug}/pulls", {"title": title, "head": head, "base": base, "body": body})
+    url = answer.get("html_url") if isinstance(answer, dict) else None
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise RecordError("the API answer has no pull request address")
+    return url
+
+
+def release_branch(app: str, run_id: str) -> str:
+    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+    if not ATTEMPT.fullmatch(attempt):
+        raise RecordError("GITHUB_RUN_ATTEMPT has an unexpected format")
+    return f"release/{app}-{run_id}-{attempt}"
+
+
+def open_for_pushed_branch(workdir: Path, slug: str, branch: str, base: str, message: str, app: str) -> str:
+    """Open the pull request for a branch that is already pushed; when that fails, delete the branch (best effort)."""
+    title = message.split("\n", maxsplit=1)[0]
+    try:
+        return open_pull_request(slug, branch, base, title, f"Release record of {app}; review and merge by hand.")
+    except RecordError as exc:
+        deleted = git(workdir, "push", "origin", "--delete", branch, check=False, remote=True).returncode == 0
+        hint = "" if deleted else f" (the branch {branch} stays in the remote: delete it by hand)"
+        raise RecordError(f"{exc}{hint}") from exc
+
+
+def propose(workdir: Path, base: str, branch: str, message: str, relative: str, app: str) -> None:
+    """prod: commit on a new branch, push only that branch, open the pull request. The base branch is never pushed."""
+    slug = repository_slug(workdir)
+    git(workdir, "checkout", "-q", "-b", branch)
+    try:
+        git(workdir, "commit", "--only", "-m", message, "--", relative)
+        git(workdir, "push", "origin", f"HEAD:refs/heads/{branch}", remote=True)
+        url = open_for_pushed_branch(workdir, slug, branch, base, message, app)
+    except RecordError:
+        git(workdir, "checkout", "-q", base)
+        git(workdir, "branch", "-q", "-D", branch, check=False)
+        git(workdir, "reset", "--quiet", "--", relative, check=False)
+        raise
+    git(workdir, "checkout", "-q", base)
+    git(workdir, "branch", "-q", "-D", branch, check=False)
+    print(f"config-pr {url}")
+    target = os.environ.get("GITHUB_OUTPUT")
+    if target:
+        with open(target, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(f"config_pr={url}\n")
+
+
 def announce(commit: str) -> None:
     print(f"config-commit {commit}")
     target = os.environ.get("GITHUB_OUTPUT")
@@ -185,6 +301,10 @@ def record(env: str, app: str, mode: str, workdir: Path) -> None:
     changes = read_changes(mode)
     run_id = check_run_id()
     branch = check_workdir(workdir, app)
+    if env == "prod" and branch != PROD_BASE_BRANCH:
+        raise RecordError(f"prod records are proposed against {PROD_BASE_BRANCH}; the clone is on {branch}")
+    if env == "prod":
+        refuse_open_release_pull_request(repository_slug(workdir), app)
     relative = f"apps/{app}/release.yaml"
     if mode == "disable" and not (workdir / relative).is_file():
         print(f"nothing to disable: {relative} does not exist, no commit")
@@ -197,8 +317,11 @@ def record(env: str, app: str, mode: str, workdir: Path) -> None:
         announce(head_commit(workdir))
         return
     subject = f"release {changes['chartRevision'][:7]}" if mode == "release" else "disable the application"
-    before = head_commit(workdir)
     message = f"Record {subject} of {app} for {env} (run {run_id})\n\nRelease-App: {app}"
+    if env == "prod":
+        propose(workdir, branch, release_branch(app, run_id), message, relative, app)
+        return
+    before = head_commit(workdir)
     git(workdir, "commit", "--only", "-m", message, "--", relative)
     try:
         push(workdir, branch)

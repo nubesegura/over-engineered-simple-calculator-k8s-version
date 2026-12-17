@@ -109,7 +109,7 @@ def test_deploy_refuses_other_environments_and_prod_outside_main_before_anything
     job = load("deploy.yml")["jobs"]["deploy"]
     first = steps(job)[0]
     assert "refs/heads/main" in first["run"] and "not supported" in first["run"]
-    assert step_index(job, "Checkout") == 2  # step 1 is the prod apply refusal (until M5.2)
+    assert step_index(job, "Checkout") == 2  # step 1 is the prod apply refusal (until M5.3 and M7)
 
 
 def test_the_contract_preflight_is_inside_the_deploy_script_before_every_change_set() -> None:
@@ -298,13 +298,26 @@ def test_the_recording_job_runs_the_script_where_the_artifact_puts_it() -> None:
     assert f"{folder}/{root.pop()}/" not in command  # the old path: tools/scripts/release_record.py
 
 
-def test_prod_apply_stops_in_its_first_step_before_any_credential_or_deployment_until_m5_2() -> None:
+def test_the_recording_job_can_open_a_pull_request_with_the_app_token_of_its_environment() -> None:
+    job = load("deploy.yml")["jobs"]["record-release"]
+    assert job["environment"] == "${{ inputs.environment }}"
+    mint = steps(job)[step_index(job, "Mint a token")]
+    assert mint["with"]["permission-pull-requests"] == "write" and mint["with"]["permission-contents"] == "write"
+
+
+def test_prod_apply_stays_refused_in_its_first_step_before_any_credential_until_prod_is_ready() -> None:
     job = load("deploy.yml")["jobs"]["deploy"]
     guard = steps(job)[step_index(job, "Refuse prod apply")]
     assert guard["if"] == "${{ inputs.environment == 'prod' && !inputs.dry_run }}"
-    assert "exit 1" in guard["run"] and "M5.2" in guard["run"]
+    assert "exit 1" in guard["run"] and "M5.3" in guard["run"] and "M7" in guard["run"]
     assert step_index(job, "Refuse prod apply") < step_index(job, "Configure AWS Credentials")
     assert step_index(job, "Refuse prod apply") <= 1  # right after the environment and branch check
+
+
+def test_the_prod_workflow_header_says_the_apply_guard_is_back_and_why() -> None:
+    header = text("deploy-prod.yml").split("\non:")[0]
+    assert "Refuse prod apply" in header and "M5.3" in header and "M7" in header
+    assert "Until task M5.2" not in header
 
 
 def test_the_wait_for_the_load_balancer_is_an_input_checked_before_use() -> None:
