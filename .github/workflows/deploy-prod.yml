@@ -6,8 +6,10 @@ name: Deploy PROD
 # Gate order: ci -> plan (dry run: contract preflight and change sets with the removal/replacement guard, nothing
 # executed) -> apply. The apply job needs the plan job, so a failed plan stops everything. No approvers exist
 # (single-user organisation): the dry run and the guard are the safety.
-# Until task M5.2 the apply job stops in its first step, before any credential is used (the prod configuration
-# repository takes a pull request, so a prod release cannot be recorded yet); the plan still runs and is the useful
+# The apply job stops in its first step (the "Refuse prod apply" guard of deploy.yml, before any credential is used)
+# until prod exists and tasks M5.3 (prod Argo definitions) and M7 (readiness) are done. Recording a prod release
+# (task M5.2, a pull request to the prod configuration repository) is built, but a prod apply would deploy stacks and
+# the image before anything consumes the record. The plan still runs and is the useful
 # part. The first prod dry run needs a person to read it: a later stack that waits for a stack to create is only a warning. There is no prod destroy workflow on purpose: destroying prod is a manual action with typed confirmation.
 on:
   push:

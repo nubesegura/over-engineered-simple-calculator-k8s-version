@@ -193,9 +193,8 @@ def test_ingress_values_hold_the_class_and_no_group_or_security_group_value() ->
 
 
 # Annotations that the platform ingress guard refuses (the IngressClass carries scheme, ssl policy, tags and the
-# load balancer attributes) and the ones that still conflict with the guard (kept until the platform decides).
+# load balancer attributes).
 CLASS_OWNED = ("scheme", "ssl-policy", "load-balancer-attributes", "tags")
-STILL_CONFLICTING = ("jwt-validation", "conditions.")
 
 
 def ingress_template_text() -> str:
@@ -209,7 +208,7 @@ def test_templates_do_not_set_the_annotations_the_ingress_class_owns(key: str) -
     assert f"alb.ingress.kubernetes.io/{key}:" not in ingress_template_text()
 
 
-def test_alb_annotations_are_in_the_guard_allowlist_except_the_known_conflicts() -> None:
+def test_alb_annotations_are_in_the_guard_allowlist() -> None:
     allowed = {
         "listen-ports",
         "ssl-redirect",
@@ -220,10 +219,11 @@ def test_alb_annotations_are_in_the_guard_allowlist_except_the_known_conflicts()
         "manage-backend-security-group-rules",
         "security-groups",
         "wafv2-acl-arn",
+        "jwt-validation",
     }
     used = set(re.findall(r"alb\.ingress\.kubernetes\.io/([a-z0-9.-]+)", ingress_template_text()))
-    refused = {key for key in used if key not in allowed and not key.startswith("healthcheck-")}
-    assert {key.rstrip(".") for key in refused} == {key.rstrip(".") for key in STILL_CONFLICTING}
+    refused = {key for key in used if key not in allowed and not key.startswith(("healthcheck-", "conditions."))}
+    assert not refused
 
 
 def test_ingress_values_hold_no_value_for_what_the_class_owns() -> None:

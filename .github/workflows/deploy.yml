@@ -76,13 +76,14 @@ jobs:
               ;;
           esac
 
-      # Until task M5.2 the recording job refuses prod (the prod configuration repository takes a pull request), so an
-      # apply would deploy the stacks and the image and only then fail. It stops here instead, before any credential is
-      # used. The plan (dry run) is not affected. Remove this step together with the refusal of release_record.py.
-      - name: Refuse prod apply until the prod release record exists (task M5.2)
+      # Prod apply stays refused until prod exists and tasks M5.3 (prod Argo definitions) and M7 (readiness) are done:
+      # an apply would deploy the stacks and the image before anything consumes the recorded release. It stops here,
+      # before any credential is used. The plan (dry run) is not affected. The prod pull request code of
+      # release_record.py (task M5.2) is built and tested without this step; remove the step to enable prod apply.
+      - name: Refuse prod apply until prod is ready (tasks M5.3 and M7)
         if: ${{ inputs.environment == 'prod' && !inputs.dry_run }}
         run: |
-          echo "::error::Refuse prod apply: recording a prod release needs a pull request to the prod configuration repository (task M5.2, not built yet). Nothing was deployed."
+          echo "::error::Refuse prod apply: prod is not ready (tasks M5.3 and M7 are open). Nothing was deployed."
           exit 1
 
       - name: Checkout Repository
@@ -329,6 +330,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ vars.CONFIG_REPOSITORY }}
           permission-contents: write
+          permission-pull-requests: write
 
       - name: Clone the configuration repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -338,7 +340,8 @@ jobs:
           path: config
           persist-credentials: false
 
-      # prod is refused by the script until task M5.2 adds the pull request (requirement 5.2).
+      # dev: the script commits to the dev configuration repository. prod: it pushes a release branch and opens a pull
+      # request (requirement 5.2); it never merges. The token comes from the GitHub App of the job environment.
       - name: Record the release
         env:
           GITOPS_TOKEN: ${{ steps.app.outputs.token }}
