@@ -266,7 +266,7 @@ def vpc_cidr(env: str) -> str:
 
 
 def parameter_slices(env: str, indexes: tuple[int, ...]) -> list[str]:
-    """Fn::Cidr [VpcCidr, 13, 8] of templates/network.yaml: the /24 slices of the VPC range."""
+    """The /24 slices of the VPC range of the platform (public subnets are slices 1 and 2, database 11 and 12)."""
     subnets = list(ipaddress.ip_network(vpc_cidr(env)).subnets(new_prefix=24))
     return [str(subnets[i]) for i in indexes]
 

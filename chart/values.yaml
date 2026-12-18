@@ -49,8 +49,9 @@ cursor:
 
 network:
   vpcCidr: ""           # whole VPC range: only used to EXCLUDE it from the HTTPS egress; set per environment
-  # Public subnets where the load balancer nodes live (slices 1 and 2 of VpcCidr in templates/network.yaml); the only
-  # source admitted to the API pods. Set per environment; a test derives them from parameters/<env>.json.
+  # Public subnets where the load balancer nodes live (slices 1 and 2 of the VPC range of the platform, contract value
+  # network/public-subnet-cidrs); the only source admitted to the API pods. Set per environment; a test derives them
+  # from the address plan of the platform.
   albCidrs: []
   # Private subnets of the RDS Proxy and the instance (slices 11 and 12): the only destination of port 5432
   databaseCidrs: []

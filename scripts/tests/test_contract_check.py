@@ -8,6 +8,7 @@ from typing import Any
 
 import boto3
 import pytest
+import yaml
 from botocore.stub import Stubber
 from calc_cfn import load_parameters
 from contract_check import (
@@ -24,6 +25,7 @@ from contract_check import (
     contract_parameter_names,
     main,
     missing_parameter_message,
+    network_problems,
     read_parameter_file_tier,
     require_preflight,
     require_safe_change_set,
@@ -35,8 +37,21 @@ SECRET_VALUE = "vpc-0123456789abcdef0"
 CONTRACT_PARAMETERS = frozenset({"VpcId", "PrivateSubnetIds"})
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def chart_network(env: str) -> dict[str, Any]:
+    """The `network` block of chart/values-<env>.yaml, read directly (not through the code under test)."""
+    values = yaml.safe_load((REPO_ROOT / "chart" / f"values-{env}.yaml").read_text(encoding="utf-8"))
+    network: dict[str, Any] = values["network"]
+    return network
+
+
 def platform(env: str = "dev", **overrides: str | None) -> dict[str, str]:
     values = {f"/platform/{env}/{name}": SECRET_VALUE for name in CONTRACT_OWNERS}
+    network = chart_network(env)
+    values[f"/platform/{env}/network/vpc-cidr"] = network["vpcCidr"]
+    values[f"/platform/{env}/network/public-subnet-cidrs"] = ",".join(network["albCidrs"])
     values[f"/platform/{env}/contract-version"] = "1.1.0"
     values[f"/platform/{env}/env-type"] = env
     for name, value in overrides.items():
@@ -338,3 +353,83 @@ def test_a_missing_ingress_value_of_the_application_names_the_platform_apps_stac
         require_preflight(values.get, "dev", "dev", "dev")
     assert failure.value.problems == [missing_parameter_message("dev", f"apps/calculator/{name}")]
     assert "stk-useast2-platform-apps-dev" in failure.value.problems[0]
+
+
+@pytest.mark.parametrize("env", ["dev", "prod"])
+def test_the_chart_network_values_match_the_platform_contract(env: str) -> None:
+    proof = require_preflight(reader(platform(env)), env, env, env)
+    assert proof.env == env
+
+
+def test_the_contract_publishes_the_vpc_and_the_public_subnet_ranges() -> None:
+    assert CONTRACT_OWNERS["network/vpc-cidr"] == "network"
+    assert CONTRACT_OWNERS["network/public-subnet-cidrs"] == "network"
+
+
+def test_a_vpc_range_that_differs_from_the_chart_stops_without_printing_values() -> None:
+    values = platform(network__vpc_cidr="10.99.0.0/16")
+    with pytest.raises(PreflightError) as failure:
+        require_preflight(reader(values), "dev", "dev", "dev")
+    message = failure.value.problems[0]
+    assert "network.vpcCidr" in message and "/platform/dev/network/vpc-cidr" in message
+    assert "chart/values-dev.yaml" in message
+    assert all("10.99.0.0" not in problem and "10.30.0.0" not in problem for problem in failure.value.problems)
+
+
+def test_a_public_subnet_range_that_differs_from_the_chart_stops() -> None:
+    values = platform(network__public_subnet_cidrs="10.30.1.0/24,10.30.9.0/24")
+    with pytest.raises(PreflightError) as failure:
+        require_preflight(reader(values), "dev", "dev", "dev")
+    [message] = failure.value.problems
+    assert "network.albCidrs" in message and "/platform/dev/network/public-subnet-cidrs" in message
+    assert "10.30.9.0" not in message
+
+
+def test_the_order_of_the_public_subnet_ranges_does_not_matter() -> None:
+    first, second = chart_network("dev")["albCidrs"]
+    assert not network_problems(reader(platform(network__public_subnet_cidrs=f"{second}, {first}")), "dev")
+
+
+def test_the_database_ranges_must_sit_inside_the_published_vpc_range() -> None:
+    chart = {**chart_network("dev"), "databaseCidrs": ["10.40.11.0/24", "10.30.12.0/24"]}
+    [message] = network_problems(reader(platform()), "dev", chart)
+    assert "network.databaseCidrs" in message and "/platform/dev/network/vpc-cidr" in message
+    assert "10.40.11.0" not in message
+
+
+def test_the_database_ranges_must_not_overlap_the_load_balancer_ranges() -> None:
+    chart = {**chart_network("dev"), "databaseCidrs": ["10.30.1.0/24", "10.30.12.0/24"]}
+    [message] = network_problems(reader(platform()), "dev", chart)
+    assert "network.databaseCidrs" in message and "network.albCidrs" in message
+
+
+@pytest.mark.parametrize("bad", ["not-a-cidr", "", "10.30.0.0/16,oops"])
+def test_a_published_value_that_is_not_a_cidr_is_a_problem_not_a_crash(bad: str) -> None:
+    problems = network_problems(reader(platform(network__vpc_cidr=bad, network__public_subnet_cidrs=bad)), "dev")
+    assert len(problems) >= 2
+    assert all("not a valid CIDR" in problem or "differs" in problem for problem in problems)
+
+
+def test_a_chart_value_that_is_missing_or_malformed_is_a_problem() -> None:
+    problems = network_problems(reader(platform()), "dev", {"vpcCidr": 7, "albCidrs": "x"})
+    assert any("network.vpcCidr" in problem for problem in problems)
+    assert any("network.albCidrs" in problem for problem in problems)
+    assert any("network.databaseCidrs" in problem for problem in problems)
+
+
+def test_an_unreadable_chart_values_file_is_reported_by_type_only(tmp_path: Path) -> None:
+    problems = network_problems(reader(platform()), "dev", directory=tmp_path)
+    assert problems == ["Cannot read the network values of chart/values-dev.yaml (FileNotFoundError)."]
+
+
+def test_a_missing_network_parameter_is_reported_once_by_the_contract_check_only() -> None:
+    values = platform(network__vpc_cidr=None)
+    with pytest.raises(PreflightError) as failure:
+        require_preflight(reader(values), "dev", "dev", "dev")
+    assert failure.value.problems == [missing_parameter_message("dev", "network/vpc-cidr")]
+
+
+def test_the_cli_refuses_a_cidr_mismatch(capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["preflight", "--env", "prod", "--github-environment", "prod"]
+    assert main(args, reader(platform("prod", network__vpc_cidr="10.1.0.0/16"))) == EXIT_REFUSED
+    assert "network.vpcCidr" in capsys.readouterr().err

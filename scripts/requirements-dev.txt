@@ -1,13 +1,40 @@
 # Development and CI tooling of scripts/ (cfn-lint and aws-sam-cli are pinned in the workflow).
 # boto3 is the SSM client of scripts/contract_check.py; PyYAML loads the templates in the tests; cryptography
 # builds the throwaway certificates of the rotation packaging tests.
+# Every package is pinned with == (transitives included, as in the other requirements files). certifi and idna are
+# kept at or above 2026.10.18 and 3.15 (PYSEC-2026-4320, PYSEC-2026-215).
+ast-serialize==0.13.1
 boto3==1.45.1
 botocore==1.45.1
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+coverage==7.18.0
 cryptography==50.0.2
+idna==3.22
+iniconfig==2.3.1
+jmespath==1.1.0
+librt==0.17.0
+markupsafe==3.0.4
 moto==5.2.3
 mypy==2.5.0
+mypy-extensions==1.2.0
+packaging==26.4
+pathspec==1.1.1
+pluggy==1.7.0
+pycparser==3.12
+pygments==2.21.0
 pytest==9.2.0
 pytest-cov==7.1.0
+python-dateutil==4.0.0
 PyYAML==6.0.5
+requests==2.34.2
+responses==0.26.3
 ruff==0.17.7
+s3transfer==0.19.4
 types-PyYAML==6.0.12.20261216
+typing-extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.1
+werkzeug==3.1.9
+xmltodict==1.1.1

@@ -225,8 +225,28 @@ Resources:
   # the proxy endpoint and the rotation function and the migration use the instance endpoint, both from
   # their own configuration. The migration job creates the database user; the rotation then alternates users.
   # ---------------------------------------------------------
+  # Declared twice with opposite conditions on EnvType (same pattern as the database instance): the prod copy is
+  # retained, the dev copy is deletable. Keep both copies identical apart from the Condition and the policies.
   AppSecret:
     Type: AWS::SecretsManager::Secret
+    Condition: IsDev
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Name: !Sub "sm-${RegionCode}-${Context}-eks-app-${EnvType}"
+      Description: Credential of the limited application database user (alternating users, rotated by the rotation stack)
+      KmsKeyId: !Ref DataKeyAlias
+      GenerateSecretString:
+        SecretStringTemplate: !Sub '{"dbname":"${DbName}","username":"${AppUsername}"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludePunctuation: true
+
+  AppSecretProd:
+    Type: AWS::SecretsManager::Secret
+    Condition: IsProd
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Name: !Sub "sm-${RegionCode}-${Context}-eks-app-${EnvType}"
       Description: Credential of the limited application database user (alternating users, rotated by the rotation stack)
@@ -241,7 +261,7 @@ Resources:
   AppSecretPolicy:
     Type: AWS::SecretsManager::ResourcePolicy
     Properties:
-      SecretId: !Ref AppSecret
+      SecretId: !If [IsProd, !Ref AppSecretProd, !Ref AppSecret]
       BlockPublicPolicy: true
       ResourcePolicy:
         Version: "2012-10-17"
@@ -257,8 +277,28 @@ Resources:
 
   # Signing key of the history cursors, read only by the history pod. Not rotated on purpose: a new value only
   # invalidates the cursors in flight, which the API answers with a 400 and the client starts again.
+  # Declared twice with opposite conditions on EnvType (same pattern as the database instance): the prod copy is
+  # retained, the dev copy is deletable. Keep both copies identical apart from the Condition and the policies.
   CursorSecret:
     Type: AWS::SecretsManager::Secret
+    Condition: IsDev
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      Name: !Sub "sm-${RegionCode}-${Context}-eks-cursor-${EnvType}"
+      Description: Signing key of the history cursors (JSON key cursor_key); not rotated
+      KmsKeyId: !Ref DataKeyAlias
+      GenerateSecretString:
+        SecretStringTemplate: "{}"
+        GenerateStringKey: cursor_key
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  CursorSecretProd:
+    Type: AWS::SecretsManager::Secret
+    Condition: IsProd
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Name: !Sub "sm-${RegionCode}-${Context}-eks-cursor-${EnvType}"
       Description: Signing key of the history cursors (JSON key cursor_key); not rotated
@@ -272,7 +312,7 @@ Resources:
   CursorSecretPolicy:
     Type: AWS::SecretsManager::ResourcePolicy
     Properties:
-      SecretId: !Ref CursorSecret
+      SecretId: !If [IsProd, !Ref CursorSecretProd, !Ref CursorSecret]
       BlockPublicPolicy: true
       ResourcePolicy:
         Version: "2012-10-17"
@@ -335,11 +375,11 @@ Resources:
             Action:
               - secretsmanager:GetSecretValue
               - secretsmanager:DescribeSecret
-            Resource: !Ref AppSecret
+            Resource: !If [IsProd, !Ref AppSecretProd, !Ref AppSecret]
           - Sid: DecryptTheSecretWithTheDataKey
             Effect: Allow
             Action: kms:Decrypt
-            Resource: "*"
+            Resource: !Ref DataKeyArn
             Condition:
               ForAnyValue:StringEquals:
                 kms:ResourceAliases:
@@ -371,7 +411,7 @@ Resources:
       RoleArn: !GetAtt ProxyRole.Arn
       Auth:
         - AuthScheme: SECRETS
-          SecretArn: !Ref AppSecret
+          SecretArn: !If [IsProd, !Ref AppSecretProd, !Ref AppSecret]
           IAMAuth: DISABLED # team rule: no IAM database authentication
           ClientPasswordAuthType: POSTGRES_SCRAM_SHA_256
           Description: Limited application user
@@ -404,7 +444,7 @@ Resources:
       Type: String
       Tier: Standard
       Description: ARN of the application secret; read by the other stacks of the calculator as a stack parameter
-      Value: !Ref AppSecret
+      Value: !If [IsProd, !Ref AppSecretProd, !Ref AppSecret]
 
   MasterSecretArnParameter:
     Type: AWS::SSM::Parameter
@@ -422,7 +462,7 @@ Resources:
       Type: String
       Tier: Standard
       Description: ARN of the history cursor key secret; read by the identity stack of the calculator as a stack parameter
-      Value: !Ref CursorSecret
+      Value: !If [IsProd, !Ref CursorSecretProd, !Ref CursorSecret]
 
   EndpointAddressParameter:
     Type: AWS::SSM::Parameter
@@ -458,10 +498,10 @@ Outputs:
   AppUsername:
     Value: !Ref AppUsername
   AppSecretArn:
-    Value: !Ref AppSecret
+    Value: !If [IsProd, !Ref AppSecretProd, !Ref AppSecret]
   CursorSecretArn:
     Description: ARN of the history cursor key secret
-    Value: !Ref CursorSecret
+    Value: !If [IsProd, !Ref CursorSecretProd, !Ref CursorSecret]
   MasterSecretArn:
     Description: ARN of the master secret created and managed by RDS
     Value: !If [IsProd, !GetAtt DbInstanceProd.MasterUserSecret.SecretArn, !GetAtt DbInstanceDev.MasterUserSecret.SecretArn]

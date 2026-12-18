@@ -13,6 +13,7 @@ from typing import Any
 import cfn_deploy as deploy
 import contract_check
 import pytest
+import yaml
 from conftest import REPO, FakeCli, Reply
 
 TAGS = {
@@ -66,6 +67,11 @@ class ContractWorld:
             f"/platform/{env}/{name}": "1.1.0" if name == "contract-version" else env if name == "env-type" else "x"
             for name in contract_check.CONTRACT_OWNERS
         }
+        network = yaml.safe_load((contract_check.CHART_DIR / f"values-{env}.yaml").read_text(encoding="utf-8"))[
+            "network"
+        ]
+        self.values[f"/platform/{env}/network/vpc-cidr"] = network["vpcCidr"]
+        self.values[f"/platform/{env}/network/public-subnet-cidrs"] = ",".join(network["albCidrs"])
 
     def read(self, name: str) -> str | None:
         return self.values.get(name)

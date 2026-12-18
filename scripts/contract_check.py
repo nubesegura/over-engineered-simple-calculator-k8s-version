@@ -2,7 +2,9 @@
 
 Before any change set of this repository is created, `require_preflight` reads the contract parameters
 `/platform/<env>/...` and stops when one is missing, when the contract version is not compatible, or when the
-environment tier disagrees between the platform, the GitHub environment and the parameter file. After the change set
+environment tier disagrees between the platform, the GitHub environment and the parameter file, or when the network
+ranges copied into `chart/values-<env>.yaml` (`vpcCidr`, `albCidrs`, `databaseCidrs`) no longer agree with the platform.
+After the change set
 exists, `require_safe_change_set` reads the `describe-change-set` result and stops on a removal, a replacement, or any
 change caused by a contract value (the contract is read at its latest value on every update).
 
@@ -22,6 +24,7 @@ The pure logic takes a reader function (name -> value or None). Only `boto3_read
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import re
 import sys
@@ -30,8 +33,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PARAMETERS_DIR = REPO_ROOT / "aws" / "parameters"
+CHART_DIR = REPO_ROOT / "chart"
 
 EXIT_OK = 0
 EXIT_REFUSED = 1
@@ -53,6 +59,8 @@ CONTRACT_OWNERS: dict[str, str] = {
     "env-type": "security",
     "network/vpc-id": "network",
     "network/private-subnet-ids": "network",
+    "network/vpc-cidr": "network",
+    "network/public-subnet-cidrs": "network",
     "network/node-security-group-id": "network",
     "cluster/name": "cluster",
     "cluster/node-role-name": "cluster",
@@ -149,6 +157,111 @@ def read_parameter_file_tier(env: str, directory: Path = PARAMETERS_DIR) -> str:
     return str(data["Parameters"]["EnvType"])
 
 
+def _cidr(value: object) -> ipaddress.IPv4Network | None:
+    try:
+        return ipaddress.IPv4Network(value.strip()) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _cidr_set(
+    values: Sequence[object],
+) -> frozenset[ipaddress.IPv4Network] | None:
+    """The ranges of a list, or None when it is empty or one entry is not a CIDR."""
+    networks = [_cidr(value) for value in values]
+    if not networks or any(network is None for network in networks):
+        return None
+    return frozenset(network for network in networks if network is not None)
+
+
+def _chart_list(value: object) -> list[object]:
+    return list(value) if isinstance(value, list) else []
+
+
+def _network_messages(env: str, vpc_text: str | None, public_text: str | None, chart: Mapping[str, Any]) -> list[str]:
+    """Equality of the chart network values with the contract; values are never printed (names only).
+
+    The contract publishes the VPC range and the public subnet ranges; it does not publish the database subnet
+    ranges, so those can only be checked to sit inside the VPC range and apart from the load balancer ranges.
+    """
+    source = f"chart/values-{env}.yaml"
+    vpc_name = f"/platform/{env}/network/vpc-cidr"
+    public_name = f"/platform/{env}/network/public-subnet-cidrs"
+    problems: list[str] = []
+    chart_vpc = _cidr(chart.get("vpcCidr"))
+    chart_alb = _cidr_set(_chart_list(chart.get("albCidrs")))
+    chart_database = _cidr_set(_chart_list(chart.get("databaseCidrs")))
+    if chart_vpc is None:
+        problems.append(f"{source} network.vpcCidr is not a valid CIDR.")
+    if chart_alb is None:
+        problems.append(f"{source} network.albCidrs is not a valid CIDR list.")
+    if chart_database is None:
+        problems.append(f"{source} network.databaseCidrs is not a valid CIDR list.")
+    published_vpc = None
+    if vpc_text is not None:
+        published_vpc = _cidr(vpc_text)
+        if published_vpc is None:
+            problems.append(f"{vpc_name} is not a valid CIDR.")
+        elif chart_vpc is not None and chart_vpc != published_vpc:
+            problems.append(f"{source} network.vpcCidr differs from {vpc_name}. Align the chart with the platform.")
+    if public_text is not None:
+        published_public = _cidr_set(public_text.split(","))
+        if published_public is None:
+            problems.append(f"{public_name} is not a valid CIDR list.")
+        elif chart_alb is not None and chart_alb != published_public:
+            problems.append(f"{source} network.albCidrs differs from {public_name}. Align the chart with the platform.")
+    if (
+        chart_database is not None
+        and published_vpc is not None
+        and not all(network.subnet_of(published_vpc) for network in chart_database)
+    ):
+        problems.append(f"{source} network.databaseCidrs is not inside {vpc_name}.")
+    if (
+        chart_database is not None
+        and chart_alb is not None
+        and any(a.overlaps(b) for a in chart_database for b in chart_alb)
+    ):
+        problems.append(f"{source} network.databaseCidrs overlaps network.albCidrs.")
+    return problems
+
+
+def _read_chart_network(env: str, directory: Path) -> Mapping[str, Any] | str:
+    """The `network` block of the chart values for `env`, or a problem message (type only) when unreadable."""
+    try:
+        values = yaml.safe_load((directory / f"values-{env}.yaml").read_text(encoding="utf-8"))
+        network = values["network"]
+        if not isinstance(network, dict):
+            raise TypeError("network is not a mapping")
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
+        return f"Cannot read the network values of chart/values-{env}.yaml ({type(error).__name__})."
+    return network
+
+
+def network_problems(
+    read: ParameterReader,
+    env: str,
+    chart: Mapping[str, Any] | None = None,
+    directory: Path = CHART_DIR,
+) -> list[str]:
+    """Problems between the chart network values and the contract; an absent parameter is left to the contract check."""
+    return _network_problems_of(
+        env,
+        read(f"{PLATFORM_PREFIX}{env}/network/vpc-cidr"),
+        read(f"{PLATFORM_PREFIX}{env}/network/public-subnet-cidrs"),
+        chart,
+        directory,
+    )
+
+
+def _network_problems_of(
+    env: str, vpc_text: str | None, public_text: str | None, chart: Mapping[str, Any] | None, directory: Path
+) -> list[str]:
+    loaded = chart if chart is not None else _read_chart_network(env, directory)
+    if isinstance(loaded, str):
+        return [loaded]
+    return _network_messages(env, vpc_text, public_text, loaded)
+
+
 def _check_contract(
     read: ParameterReader, env: str, github_environment: str, parameter_file_tier: str
 ) -> tuple[list[str], str | None]:
@@ -163,6 +276,9 @@ def _check_contract(
     tier = values["env-type"]
     if tier is not None:
         problems.extend(tier_messages(env, tier, github_environment, parameter_file_tier))
+    problems.extend(
+        _network_problems_of(env, values["network/vpc-cidr"], values["network/public-subnet-cidrs"], None, CHART_DIR)
+    )
     return problems, version
 
 

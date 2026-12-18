@@ -9,7 +9,7 @@ app:
   logLevel: INFO
 
 network:
-  vpcCidr: 10.31.0.0/16   # parameters/prod.json VpcCidr
+  vpcCidr: 10.31.0.0/16   # platform contract value network/vpc-cidr
   albCidrs: [10.31.1.0/24, 10.31.2.0/24]   # public subnets (VpcCidr slices 1, 2)
   databaseCidrs: [10.31.11.0/24, 10.31.12.0/24]   # private subnets (slices 11, 12)
 

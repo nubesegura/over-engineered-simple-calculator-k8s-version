@@ -57,6 +57,7 @@ Parameters:
 
 Conditions:
   IsProd: !Equals [!Ref EnvType, prod]
+  IsDev: !Equals [!Ref EnvType, dev]
 
 Resources:
   # ---------------------------------------------------------
@@ -155,8 +156,14 @@ Resources:
   # ---------------------------------------------------------
   # Ingestion bucket: prefixes incoming/, processed/, rejected/ and reports/
   # ---------------------------------------------------------
+  # Declared twice with opposite conditions on EnvType (DeletionPolicy and UpdateReplacePolicy take literal values
+  # only, same pattern as the database instance): the prod copy is retained, the dev copy is deletable. Keep both
+  # copies identical apart from the Condition and the policies.
   IngestBucket:
     Type: AWS::S3::Bucket
+    Condition: IsDev
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     DependsOn: IngestQueuePolicy # S3 checks that it may send to the queue when the notification is created
     Properties:
       BucketName: !Sub "bckt-${RegionCode}-${Context}-eks-ingest-${AWS::AccountId}-${EnvType}"
@@ -194,19 +201,91 @@ Resources:
           - Id: processed
             Status: Enabled
             Prefix: processed/
-            ExpirationInDays: !If [IsProd, 90, 30]
+            ExpirationInDays: 30
             NoncurrentVersionExpiration:
               NoncurrentDays: 7
           - Id: rejected
             Status: Enabled
             Prefix: rejected/
-            ExpirationInDays: !If [IsProd, 90, 30]
+            ExpirationInDays: 30
             NoncurrentVersionExpiration:
               NoncurrentDays: 7
           - Id: reports
             Status: Enabled
             Prefix: reports/
-            ExpirationInDays: !If [IsProd, 365, 30]
+            ExpirationInDays: 30
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt IngestQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: incoming/
+                  - Name: suffix
+                    Value: .csv
+      Tags:
+        - Key: Name
+          Value: !Sub "bckt-${RegionCode}-${Context}-eks-ingest-${AWS::AccountId}-${EnvType}"
+
+  IngestBucketProd:
+    Type: AWS::S3::Bucket
+    Condition: IsProd
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    DependsOn: IngestQueuePolicy # S3 checks that it may send to the queue when the notification is created
+    Properties:
+      BucketName: !Sub "bckt-${RegionCode}-${Context}-eks-ingest-${AWS::AccountId}-${EnvType}"
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              # The data key by alias (a replaced key keeps the alias)
+              KMSMasterKeyID: !Sub
+                - "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:${Alias}"
+                - Alias: !Ref DataKeyAlias
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          - Id: incoming
+            Status: Enabled
+            Prefix: incoming/
+            ExpirationInDays: 30
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+          - Id: processed
+            Status: Enabled
+            Prefix: processed/
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+          - Id: rejected
+            Status: Enabled
+            Prefix: rejected/
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+          - Id: reports
+            Status: Enabled
+            Prefix: reports/
+            ExpirationInDays: 365
             NoncurrentVersionExpiration:
               NoncurrentDays: 7
       NotificationConfiguration:
@@ -227,7 +306,7 @@ Resources:
   IngestBucketPolicy:
     Type: AWS::S3::BucketPolicy
     Properties:
-      Bucket: !Ref IngestBucket
+      Bucket: !If [IsProd, !Ref IngestBucketProd, !Ref IngestBucket]
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -236,8 +315,8 @@ Resources:
             Principal: "*"
             Action: s3:*
             Resource:
-              - !GetAtt IngestBucket.Arn
-              - !Sub "${IngestBucket.Arn}/*"
+              - !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]
+              - !Sub ["${Arn}/*", {Arn: !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]}]
             Condition:
               Bool:
                 aws:SecureTransport: "false"
@@ -246,8 +325,8 @@ Resources:
             Principal: "*"
             Action: s3:*
             Resource:
-              - !GetAtt IngestBucket.Arn
-              - !Sub "${IngestBucket.Arn}/*"
+              - !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]
+              - !Sub ["${Arn}/*", {Arn: !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]}]
             Condition:
               NumericLessThan:
                 s3:TlsVersion: 1.2
@@ -381,18 +460,18 @@ Resources:
             Action:
               - s3:GetObject
               - s3:DeleteObject
-            Resource: !Sub "${IngestBucket.Arn}/incoming/*"
+            Resource: !Sub ["${Arn}/incoming/*", {Arn: !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]}]
           - Sid: WriteResultsAndMovedFiles
             Effect: Allow
             Action: s3:PutObject
             Resource:
-              - !Sub "${IngestBucket.Arn}/processed/*"
-              - !Sub "${IngestBucket.Arn}/rejected/*"
-              - !Sub "${IngestBucket.Arn}/reports/*"
+              - !Sub ["${Arn}/processed/*", {Arn: !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]}]
+              - !Sub ["${Arn}/rejected/*", {Arn: !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]}]
+              - !Sub ["${Arn}/reports/*", {Arn: !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]}]
           - Sid: ListTheFourPrefixes
             Effect: Allow
             Action: s3:ListBucket
-            Resource: !GetAtt IngestBucket.Arn
+            Resource: !If [IsProd, !GetAtt IngestBucketProd.Arn, !GetAtt IngestBucket.Arn]
             Condition:
               StringLike:
                 s3:prefix:
@@ -443,7 +522,7 @@ Resources:
 
 Outputs:
   IngestBucketName:
-    Value: !Ref IngestBucket
+    Value: !If [IsProd, !Ref IngestBucketProd, !Ref IngestBucket]
   IngestQueueUrl:
     Value: !Ref IngestQueue
   IngestQueueArn:

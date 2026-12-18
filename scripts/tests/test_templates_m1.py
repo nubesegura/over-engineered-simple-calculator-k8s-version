@@ -69,10 +69,12 @@ def security() -> dict[str, Any]:
 
 def test_the_key_rotates_and_is_enabled(security: dict[str, Any]) -> None:
     keys = resources_of(security, "AWS::KMS::Key")
-    assert list(keys) == ["DataKey"]  # the secrets key of the cluster belongs to the platform
-    assert keys["DataKey"]["Properties"]["EnableKeyRotation"] is True
-    assert keys["DataKey"]["Properties"]["Enabled"] is True
-    assert keys["DataKey"]["Properties"]["PendingWindowInDays"] == {"Ref": "KmsDeletionWindowDays"}
+    # one copy per environment (the secrets key of the cluster belongs to the platform)
+    assert list(keys) == ["DataKey", "DataKeyProd"]
+    for key in keys.values():
+        assert key["Properties"]["EnableKeyRotation"] is True
+        assert key["Properties"]["Enabled"] is True
+        assert key["Properties"]["PendingWindowInDays"] == {"Ref": "KmsDeletionWindowDays"}
 
 
 def test_the_alias_follows_the_naming_convention(security: dict[str, Any]) -> None:
