@@ -1,0 +1,3749 @@
+{
+ "createOnly": {
+  "AWS::CloudWatch::Alarm": [
+   "/properties/AlarmName"
+  ],
+  "AWS::CodeBuild::Project": [
+   "/properties/Name"
+  ],
+  "AWS::EC2::EIP": [
+   "/properties/Address",
+   "/properties/IpamPoolId",
+   "/properties/NetworkBorderGroup",
+   "/properties/TransferAddress"
+  ],
+  "AWS::EC2::FlowLog": [
+   "/properties/DeliverCrossAccountRole",
+   "/properties/DeliverLogsPermissionArn",
+   "/properties/DestinationOptions",
+   "/properties/LogDestination",
+   "/properties/LogDestinationType",
+   "/properties/LogFormat",
+   "/properties/LogGroupName",
+   "/properties/MaxAggregationInterval",
+   "/properties/ResourceId",
+   "/properties/ResourceType",
+   "/properties/TagFieldSpecifications",
+   "/properties/TrafficType"
+  ],
+  "AWS::EC2::Instance": [
+   "/properties/AvailabilityZone",
+   "/properties/CpuOptions",
+   "/properties/ElasticGpuSpecifications",
+   "/properties/ElasticInferenceAccelerators",
+   "/properties/EnclaveOptions",
+   "/properties/HibernationOptions",
+   "/properties/HostResourceGroupArn",
+   "/properties/ImageId",
+   "/properties/Ipv6AddressCount",
+   "/properties/Ipv6Addresses",
+   "/properties/KeyName",
+   "/properties/LaunchTemplate",
+   "/properties/LicenseSpecifications",
+   "/properties/NetworkInterfaces",
+   "/properties/PlacementGroupName",
+   "/properties/PrivateIpAddress",
+   "/properties/SecurityGroups",
+   "/properties/SubnetId"
+  ],
+  "AWS::EC2::InternetGateway": [],
+  "AWS::EC2::LaunchTemplate": [
+   "/properties/LaunchTemplateName"
+  ],
+  "AWS::EC2::NatGateway": [
+   "/properties/AllocationId",
+   "/properties/AvailabilityMode",
+   "/properties/ConnectivityType",
+   "/properties/PrivateIpAddress",
+   "/properties/SubnetId",
+   "/properties/VpcId"
+  ],
+  "AWS::EC2::Route": [
+   "/properties/DestinationCidrBlock",
+   "/properties/DestinationIpv6CidrBlock",
+   "/properties/DestinationPrefixListId",
+   "/properties/RouteTableId"
+  ],
+  "AWS::EC2::RouteTable": [
+   "/properties/VpcId"
+  ],
+  "AWS::EC2::SecurityGroup": [
+   "/properties/GroupDescription",
+   "/properties/GroupName",
+   "/properties/VpcId"
+  ],
+  "AWS::EC2::SecurityGroupEgress": [
+   "/properties/CidrIp",
+   "/properties/CidrIpv6",
+   "/properties/DestinationPrefixListId",
+   "/properties/DestinationSecurityGroupId",
+   "/properties/FromPort",
+   "/properties/GroupId",
+   "/properties/IpProtocol",
+   "/properties/ToPort"
+  ],
+  "AWS::EC2::SecurityGroupIngress": [
+   "/properties/CidrIp",
+   "/properties/CidrIpv6",
+   "/properties/FromPort",
+   "/properties/GroupId",
+   "/properties/GroupName",
+   "/properties/IpProtocol",
+   "/properties/SourcePrefixListId",
+   "/properties/SourceSecurityGroupId",
+   "/properties/SourceSecurityGroupName",
+   "/properties/SourceSecurityGroupOwnerId",
+   "/properties/ToPort"
+  ],
+  "AWS::EC2::Subnet": [
+   "/properties/AvailabilityZone",
+   "/properties/AvailabilityZoneId",
+   "/properties/CidrBlock",
+   "/properties/Ipv4IpamPoolId",
+   "/properties/Ipv4NetmaskLength",
+   "/properties/Ipv6IpamPoolId",
+   "/properties/Ipv6Native",
+   "/properties/Ipv6NetmaskLength",
+   "/properties/OutpostArn",
+   "/properties/VpcId"
+  ],
+  "AWS::EC2::SubnetRouteTableAssociation": [
+   "/properties/RouteTableId",
+   "/properties/SubnetId"
+  ],
+  "AWS::EC2::VPC": [
+   "/properties/CidrBlock",
+   "/properties/Ipv4IpamPoolId",
+   "/properties/Ipv4NetmaskLength",
+   "/properties/VpcEncryptionControl"
+  ],
+  "AWS::EC2::VPCEndpoint": [
+   "/properties/DnsOptions/PrivateDnsPreference",
+   "/properties/DnsOptions/PrivateDnsSpecifiedDomains",
+   "/properties/ResourceConfigurationArn",
+   "/properties/ServiceName",
+   "/properties/ServiceNetworkArn",
+   "/properties/ServiceRegion",
+   "/properties/VpcEndpointType",
+   "/properties/VpcId"
+  ],
+  "AWS::EC2::VPCGatewayAttachment": [
+   "/properties/VpcId"
+  ],
+  "AWS::ECR::Repository": [
+   "/properties/EncryptionConfiguration",
+   "/properties/EncryptionConfiguration/EncryptionType",
+   "/properties/EncryptionConfiguration/KmsKey",
+   "/properties/RepositoryName"
+  ],
+  "AWS::EKS::AccessEntry": [
+   "/properties/ClusterName",
+   "/properties/PrincipalArn",
+   "/properties/Type"
+  ],
+  "AWS::EKS::Addon": [
+   "/properties/AddonName",
+   "/properties/ClusterName",
+   "/properties/NamespaceConfig"
+  ],
+  "AWS::EKS::Capability": [
+   "/properties/CapabilityName",
+   "/properties/ClusterName",
+   "/properties/Configuration/ArgoCd/AwsIdc",
+   "/properties/Configuration/ArgoCd/EndpointPrefix",
+   "/properties/Configuration/ArgoCd/Namespace",
+   "/properties/Type"
+  ],
+  "AWS::EKS::Cluster": [
+   "/properties/AccessConfig/BootstrapClusterCreatorAdminPermissions",
+   "/properties/BootstrapSelfManagedAddons",
+   "/properties/EncryptionConfig",
+   "/properties/KubernetesNetworkConfig/IpFamily",
+   "/properties/KubernetesNetworkConfig/ServiceIpv4Cidr",
+   "/properties/Name",
+   "/properties/OutpostConfig",
+   "/properties/RoleArn"
+  ],
+  "AWS::EKS::Nodegroup": [
+   "/properties/AmiType",
+   "/properties/CapacityType",
+   "/properties/ClusterName",
+   "/properties/DiskSize",
+   "/properties/InstanceTypes",
+   "/properties/NodeRole",
+   "/properties/NodegroupName",
+   "/properties/RemoteAccess",
+   "/properties/Subnets"
+  ],
+  "AWS::EKS::PodIdentityAssociation": [
+   "/properties/ClusterName",
+   "/properties/Namespace",
+   "/properties/ServiceAccount"
+  ],
+  "AWS::Events::Rule": [
+   "/properties/Name"
+  ],
+  "AWS::IAM::InstanceProfile": [
+   "/properties/InstanceProfileName",
+   "/properties/Path"
+  ],
+  "AWS::IAM::Role": [
+   "/properties/Path",
+   "/properties/RoleName"
+  ],
+  "AWS::IAM::RolePolicy": [
+   "/properties/PolicyName",
+   "/properties/RoleName"
+  ],
+  "AWS::KMS::Alias": [
+   "/properties/AliasName"
+  ],
+  "AWS::KMS::Key": [
+   "/properties/KeySpec",
+   "/properties/KeyUsage",
+   "/properties/MultiRegion",
+   "/properties/Origin"
+  ],
+  "AWS::Lambda::Permission": [
+   "/properties/Action",
+   "/properties/EventSourceToken",
+   "/properties/FunctionName",
+   "/properties/FunctionUrlAuthType",
+   "/properties/InvokedViaFunctionUrl",
+   "/properties/Principal",
+   "/properties/PrincipalOrgID",
+   "/properties/SourceAccount",
+   "/properties/SourceArn"
+  ],
+  "AWS::Logs::LogGroup": [
+   "/properties/LogGroupName"
+  ],
+  "AWS::RDS::DBInstance": [
+   "/properties/BackupTarget",
+   "/properties/CharacterSetName",
+   "/properties/CustomIAMInstanceProfile",
+   "/properties/DBClusterIdentifier",
+   "/properties/DBInstanceIdentifier",
+   "/properties/DBName",
+   "/properties/DBSubnetGroupName",
+   "/properties/DBSystemId",
+   "/properties/KmsKeyId",
+   "/properties/MasterUsername",
+   "/properties/NcharCharacterSetName",
+   "/properties/SourceRegion",
+   "/properties/StorageEncrypted",
+   "/properties/Timezone"
+  ],
+  "AWS::RDS::DBParameterGroup": [
+   "/properties/DBParameterGroupName",
+   "/properties/Description",
+   "/properties/Family"
+  ],
+  "AWS::RDS::DBProxy": [
+   "/properties/DBProxyName",
+   "/properties/EndpointNetworkType",
+   "/properties/EngineFamily",
+   "/properties/TargetConnectionNetworkType",
+   "/properties/VpcSubnetIds"
+  ],
+  "AWS::RDS::DBProxyTargetGroup": [
+   "/properties/DBProxyName",
+   "/properties/TargetGroupName"
+  ],
+  "AWS::RDS::DBSubnetGroup": [
+   "/properties/DBSubnetGroupName"
+  ],
+  "AWS::S3::Bucket": [
+   "/properties/BucketName",
+   "/properties/BucketNamePrefix",
+   "/properties/BucketNamespace"
+  ],
+  "AWS::S3::BucketPolicy": [
+   "/properties/Bucket"
+  ],
+  "AWS::SNS::Subscription": [
+   "/properties/Endpoint",
+   "/properties/Protocol",
+   "/properties/TopicArn"
+  ],
+  "AWS::SNS::Topic": [
+   "/properties/FifoTopic",
+   "/properties/TopicName"
+  ],
+  "AWS::SNS::TopicPolicy": [],
+  "AWS::SQS::Queue": [
+   "/properties/FifoQueue",
+   "/properties/QueueName"
+  ],
+  "AWS::SQS::QueuePolicy": [],
+  "AWS::SSM::Document": [
+   "/properties/DocumentType",
+   "/properties/Name"
+  ],
+  "AWS::SSM::Parameter": [
+   "/properties/Name"
+  ],
+  "AWS::Scheduler::Schedule": [
+   "/properties/Name"
+  ],
+  "AWS::SecretsManager::ResourcePolicy": [
+   "/properties/SecretId"
+  ],
+  "AWS::SecretsManager::RotationSchedule": [
+   "/properties/SecretId"
+  ],
+  "AWS::SecretsManager::Secret": [
+   "/properties/Name"
+  ],
+  "AWS::Serverless::Function": [
+   "/properties/FunctionName"
+  ]
+ },
+ "environments": {
+  "dev": {
+   "alarms": {
+    "resources": {
+     "BuildFailuresAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-build-failures-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "DeadLetterQueueAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-ingest-dlq-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthEventsDeadLetterQueue": {
+      "createOnly": {
+       "/properties/FifoQueue": null,
+       "/properties/QueueName": "sqs-useast2-oecalc-eks-health-events-dlq-dev"
+      },
+      "type": "AWS::SQS::Queue"
+     },
+     "HealthEventsDeadLetterQueuePolicy": {
+      "createOnly": {},
+      "type": "AWS::SQS::QueuePolicy"
+     },
+     "HealthRule": {
+      "createOnly": {
+       "/properties/Name": "evr-useast2-oecalc-eks-health-dev"
+      },
+      "type": "AWS::Events::Rule"
+     },
+     "HealthyHostsAddAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-add-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthyHostsDivAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-div-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthyHostsHistoryAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-history-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthyHostsMulAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-mul-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthyHostsSubAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-sub-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "IngestQueueAgeAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-ingest-queue-age-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "LoadBalancer5xxAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-alb-5xx-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "NodesInServiceAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-nodes-in-service-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "ProxyAuthFailuresAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-proxy-auth-errors-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "ProxyDatabaseFailuresAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-proxy-db-errors-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "RdsConnectionsAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-rds-connections-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "RdsCpuAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-rds-cpu-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "RdsFreeStorageAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-rds-free-storage-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "RdsFreeableMemoryAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-rds-memory-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "ReminderRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-reminder-sch-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "ReminderRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-reminder-sch-dev",
+       "/properties/RoleName": {
+        "ref": "alarms/ReminderRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "ReminderSchedule": {
+      "createOnly": {
+       "/properties/Name": "sch-useast2-oecalc-eks-reminder-dev"
+      },
+      "type": "AWS::Scheduler::Schedule"
+     },
+     "Target5xxAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-target-5xx-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-alarms-dev"
+   },
+   "argocd": {
+    "resources": {
+     "ArgoCdCapability": {
+      "createOnly": {
+       "/properties/CapabilityName": "ekscp-useast2-oecalc-argocd-dev",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Configuration/ArgoCd/AwsIdc": {
+        "IdcInstanceArn": {
+         "Ref": "IdcInstanceArn"
+        },
+        "IdcRegion": {
+         "Ref": "IdcRegion"
+        }
+       },
+       "/properties/Configuration/ArgoCd/EndpointPrefix": null,
+       "/properties/Configuration/ArgoCd/Namespace": "argocd",
+       "/properties/Type": "ARGOCD"
+      },
+      "type": "AWS::EKS::Capability"
+     },
+     "CapabilityRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-argocd-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "SyncEventsDeadLetterAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alrm-useast2-oecalc-eks-argocd-dlq-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "SyncEventsDeadLetterQueue": {
+      "createOnly": {
+       "/properties/FifoQueue": null,
+       "/properties/QueueName": "sqs-useast2-oecalc-eks-argocd-events-dlq-dev"
+      },
+      "type": "AWS::SQS::Queue"
+     },
+     "SyncEventsDeadLetterQueuePolicy": {
+      "createOnly": {},
+      "type": "AWS::SQS::QueuePolicy"
+     },
+     "SyncRule": {
+      "createOnly": {
+       "/properties/Name": "evr-useast2-oecalc-eks-argocd-sync-dev"
+      },
+      "type": "AWS::Events::Rule"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-argocd-dev"
+   },
+   "bastion": {
+    "resources": {
+     "BastionAccessEntry": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/PrincipalArn": {
+        "ref": "bastion/BastionRole.Arn"
+       },
+       "/properties/Type": "STANDARD"
+      },
+      "type": "AWS::EKS::AccessEntry"
+     },
+     "BastionInstance": {
+      "createOnly": {
+       "/properties/AvailabilityZone": null,
+       "/properties/CpuOptions": null,
+       "/properties/ElasticGpuSpecifications": null,
+       "/properties/ElasticInferenceAccelerators": null,
+       "/properties/EnclaveOptions": null,
+       "/properties/HibernationOptions": null,
+       "/properties/HostResourceGroupArn": null,
+       "/properties/ImageId": {
+        "ssm": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+       },
+       "/properties/Ipv6AddressCount": null,
+       "/properties/Ipv6Addresses": null,
+       "/properties/KeyName": null,
+       "/properties/LaunchTemplate": null,
+       "/properties/LicenseSpecifications": null,
+       "/properties/NetworkInterfaces": [
+        {
+         "AssociatePublicIpAddress": false,
+         "DeviceIndex": "0",
+         "GroupSet": [
+          {
+           "ref": "network/BastionSecurityGroup"
+          }
+         ],
+         "SubnetId": {
+          "ref": "network/PrivateSubnetA"
+         }
+        }
+       ],
+       "/properties/PlacementGroupName": null,
+       "/properties/PrivateIpAddress": null,
+       "/properties/SecurityGroups": null,
+       "/properties/SubnetId": null
+      },
+      "type": "AWS::EC2::Instance"
+     },
+     "BastionInstanceProfile": {
+      "createOnly": {
+       "/properties/InstanceProfileName": "iamr-useast2-oecalc-eks-bastion-dev",
+       "/properties/Path": null
+      },
+      "type": "AWS::IAM::InstanceProfile"
+     },
+     "BastionRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-bastion-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "ClusterFromBastionIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 443,
+       "/properties/GroupId": {
+        "ref": "cluster/Cluster.ClusterSecurityGroupId"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/BastionSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 443
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "SessionDocument": {
+      "createOnly": {
+       "/properties/DocumentType": "Session",
+       "/properties/Name": "ssmd-useast2-oecalc-eks-bastion-dev"
+      },
+      "type": "AWS::SSM::Document"
+     },
+     "SessionLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/ssm/session/useast2-oecalc-eks-bastion-dev"
+      },
+      "type": "AWS::Logs::LogGroup"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-bastion-dev"
+   },
+   "cluster": {
+    "resources": {
+     "AutoscalerAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "kube-system",
+       "/properties/ServiceAccount": "cluster-autoscaler"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "AutoscalerReadPolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-autoscaler-read-dev",
+       "/properties/RoleName": {
+        "ref": "cluster/AutoscalerRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "AutoscalerRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-autoscaler-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "AutoscalerWritePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-autoscaler-write-dev",
+       "/properties/RoleName": {
+        "ref": "cluster/AutoscalerRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "CalcAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "calculator",
+       "/properties/ServiceAccount": "calc"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "CalcRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-calc-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "CalcRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-calc-dev",
+       "/properties/RoleName": {
+        "ref": "cluster/CalcRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "Cluster": {
+      "createOnly": {
+       "/properties/AccessConfig/BootstrapClusterCreatorAdminPermissions": false,
+       "/properties/BootstrapSelfManagedAddons": false,
+       "/properties/EncryptionConfig": [
+        {
+         "Provider": {
+          "KeyArn": {
+           "ref": "security/SecretsKey.Arn"
+          }
+         },
+         "Resources": [
+          "secrets"
+         ]
+        }
+       ],
+       "/properties/KubernetesNetworkConfig/IpFamily": "ipv4",
+       "/properties/KubernetesNetworkConfig/ServiceIpv4Cidr": "172.20.0.0/16",
+       "/properties/Name": "eksc-useast2-oecalc-dev",
+       "/properties/OutpostConfig": null,
+       "/properties/RoleArn": {
+        "ref": "cluster/ClusterRole.Arn"
+       }
+      },
+      "type": "AWS::EKS::Cluster"
+     },
+     "ClusterLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/eks/eksc-useast2-oecalc-dev/cluster"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "ClusterRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-cluster-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "ClusterRoleSecretsKeyPolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-cluster-secrets-dev",
+       "/properties/RoleName": {
+        "ref": "cluster/ClusterRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "CoreDnsAddon": {
+      "createOnly": {
+       "/properties/AddonName": "coredns",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     },
+     "HistoryAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "calculator",
+       "/properties/ServiceAccount": "history"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "HistoryRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-history-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "HistoryRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-history-dev",
+       "/properties/RoleName": {
+        "ref": "cluster/HistoryRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "KubeProxyAddon": {
+      "createOnly": {
+       "/properties/AddonName": "kube-proxy",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     },
+     "LbcAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "aws-load-balancer-controller",
+       "/properties/ServiceAccount": "aws-load-balancer-controller"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "LbcRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-lbc-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "LbcRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-lbc-dev",
+       "/properties/RoleName": {
+        "ref": "cluster/LbcRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "MetricsServerAddon": {
+      "createOnly": {
+       "/properties/AddonName": "metrics-server",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     },
+     "MigrateAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "calculator",
+       "/properties/ServiceAccount": "migrate"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "MigrateRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-migrate-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "MigrateRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-migrate-dev",
+       "/properties/RoleName": {
+        "ref": "cluster/MigrateRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "NodeGroup": {
+      "createOnly": {
+       "/properties/AmiType": "AL2023_ARM_64_STANDARD",
+       "/properties/CapacityType": "ON_DEMAND",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/DiskSize": null,
+       "/properties/InstanceTypes": [
+        "t4g.medium"
+       ],
+       "/properties/NodeRole": {
+        "ref": "cluster/NodeRole.Arn"
+       },
+       "/properties/NodegroupName": "eksng-useast2-oecalc-dev",
+       "/properties/RemoteAccess": null,
+       "/properties/Subnets": [
+        {
+         "ref": "network/PrivateSubnetA"
+        },
+        {
+         "ref": "network/PrivateSubnetB"
+        }
+       ]
+      },
+      "type": "AWS::EKS::Nodegroup"
+     },
+     "NodeLaunchTemplate": {
+      "createOnly": {
+       "/properties/LaunchTemplateName": "lt-useast2-oecalc-eks-node-dev"
+      },
+      "type": "AWS::EC2::LaunchTemplate"
+     },
+     "NodeRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-node-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "PodIdentityAgentAddon": {
+      "createOnly": {
+       "/properties/AddonName": "eks-pod-identity-agent",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     },
+     "VpcCniAddon": {
+      "createOnly": {
+       "/properties/AddonName": "vpc-cni",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-cluster-dev"
+   },
+   "database": {
+    "resources": {
+     "AppSecret": {
+      "createOnly": {
+       "/properties/Name": "sm-useast2-oecalc-eks-app-dev"
+      },
+      "type": "AWS::SecretsManager::Secret"
+     },
+     "AppSecretPolicy": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/AppSecret"
+       }
+      },
+      "type": "AWS::SecretsManager::ResourcePolicy"
+     },
+     "CursorSecret": {
+      "createOnly": {
+       "/properties/Name": "sm-useast2-oecalc-eks-cursor-dev"
+      },
+      "type": "AWS::SecretsManager::Secret"
+     },
+     "CursorSecretPolicy": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/CursorSecret"
+       }
+      },
+      "type": "AWS::SecretsManager::ResourcePolicy"
+     },
+     "DbInstanceDev": {
+      "createOnly": {
+       "/properties/BackupTarget": null,
+       "/properties/CharacterSetName": null,
+       "/properties/CustomIAMInstanceProfile": null,
+       "/properties/DBClusterIdentifier": null,
+       "/properties/DBInstanceIdentifier": "rds-useast2-oecalc-eks-dev",
+       "/properties/DBName": "calculator",
+       "/properties/DBSubnetGroupName": {
+        "ref": "database/SubnetGroup"
+       },
+       "/properties/DBSystemId": null,
+       "/properties/KmsKeyId": {
+        "ref": "security/DataKey.Arn"
+       },
+       "/properties/MasterUsername": "calcadmin",
+       "/properties/NcharCharacterSetName": null,
+       "/properties/SourceRegion": null,
+       "/properties/StorageEncrypted": true,
+       "/properties/Timezone": null
+      },
+      "type": "AWS::RDS::DBInstance"
+     },
+     "MasterSecretPolicy": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/DbInstanceDev.MasterUserSecret.SecretArn"
+       }
+      },
+      "type": "AWS::SecretsManager::ResourcePolicy"
+     },
+     "ParameterGroup": {
+      "createOnly": {
+       "/properties/DBParameterGroupName": "dbpg-useast2-oecalc-eks-dev",
+       "/properties/Description": "Calculator database: TLS required",
+       "/properties/Family": "postgres17"
+      },
+      "type": "AWS::RDS::DBParameterGroup"
+     },
+     "Proxy": {
+      "createOnly": {
+       "/properties/DBProxyName": "rdsp-useast2-oecalc-eks-dev",
+       "/properties/EndpointNetworkType": null,
+       "/properties/EngineFamily": "POSTGRESQL",
+       "/properties/TargetConnectionNetworkType": null,
+       "/properties/VpcSubnetIds": [
+        {
+         "ref": "network/PrivateSubnetA"
+        },
+        {
+         "ref": "network/PrivateSubnetB"
+        }
+       ]
+      },
+      "type": "AWS::RDS::DBProxy"
+     },
+     "ProxyLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/rds/proxy/rdsp-useast2-oecalc-eks-dev"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "ProxyRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-proxy-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "ProxyRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-proxy-dev",
+       "/properties/RoleName": {
+        "ref": "database/ProxyRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "ProxyTargetGroup": {
+      "createOnly": {
+       "/properties/DBProxyName": {
+        "ref": "database/Proxy"
+       },
+       "/properties/TargetGroupName": "default"
+      },
+      "type": "AWS::RDS::DBProxyTargetGroup"
+     },
+     "SubnetGroup": {
+      "createOnly": {
+       "/properties/DBSubnetGroupName": "dbsg-useast2-oecalc-eks-dev"
+      },
+      "type": "AWS::RDS::DBSubnetGroup"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-database-dev"
+   },
+   "deploy": {
+    "resources": {
+     "BuildLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/codebuild/cbp-useast2-oecalc-eks-deploy-dev"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "ClusterFromBuildIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 443,
+       "/properties/GroupId": {
+        "ref": "cluster/Cluster.ClusterSecurityGroupId"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/CodeBuildSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 443
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "DeployAccessEntry": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/PrincipalArn": {
+        "ref": "deploy/DeployRole.Arn"
+       },
+       "/properties/Type": "STANDARD"
+      },
+      "type": "AWS::EKS::AccessEntry"
+     },
+     "DeployProject": {
+      "createOnly": {
+       "/properties/Name": "cbp-useast2-oecalc-eks-deploy-dev"
+      },
+      "type": "AWS::CodeBuild::Project"
+     },
+     "DeployRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-deploy-dev"
+      },
+      "type": "AWS::IAM::Role"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-deploy-dev"
+   },
+   "network": {
+    "resources": {
+     "AlbSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Load balancer: HTTPS and HTTP from the internet, egress to the pods and to the token issuer keys",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-alb-dev",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "AlbToNodeEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/FromPort": 8443,
+       "/properties/GroupId": {
+        "ref": "network/AlbSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 8443
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "BastionSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Bastion: no ingress (Session Manager only), egress 443",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-bastion-dev",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "CodeBuildSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Deployment build: no ingress, egress 443 (cluster endpoint, ECR, SSM, S3 through the NAT)",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-codebuild-dev",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "DatabaseFromNodeIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "DatabaseFromProxyIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/ProxySecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "DatabaseFromRotationIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/RotationSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "DatabaseSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "PostgreSQL: database port only from the proxy, the nodes and the rotation function",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-db-dev",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "InternetGateway": {
+      "createOnly": {},
+      "type": "AWS::EC2::InternetGateway"
+     },
+     "InternetGatewayAttachment": {
+      "createOnly": {
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::VPCGatewayAttachment"
+     },
+     "NatEip": {
+      "createOnly": {
+       "/properties/Address": null,
+       "/properties/IpamPoolId": null,
+       "/properties/NetworkBorderGroup": null,
+       "/properties/TransferAddress": null
+      },
+      "type": "AWS::EC2::EIP"
+     },
+     "NodeDnsTcpEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/FromPort": 53,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 53
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "NodeDnsTcpIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 53,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 53
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "NodeDnsUdpEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/FromPort": 53,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/IpProtocol": "udp",
+       "/properties/ToPort": 53
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "NodeDnsUdpIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 53,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "udp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 53
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "NodeFromAlbIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 8443,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/AlbSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 8443
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "NodeSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Nodes and pods: pod port from the load balancer, egress 443, DNS and the database path",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-node-dev",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "NodeToDatabaseEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "NodeToProxyEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/ProxySecurityGroup"
+       },
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "PrivateRouteTable": {
+      "createOnly": {
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::RouteTable"
+     },
+     "PrivateSubnetA": {
+      "createOnly": {
+       "/properties/AvailabilityZone": {
+        "Fn::Select": [
+         0,
+         {
+          "Fn::GetAZs": ""
+         }
+        ]
+       },
+       "/properties/AvailabilityZoneId": null,
+       "/properties/CidrBlock": {
+        "Fn::Select": [
+         11,
+         {
+          "Fn::Cidr": [
+           "10.30.0.0/16",
+           13,
+           8
+          ]
+         }
+        ]
+       },
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/Ipv6IpamPoolId": null,
+       "/properties/Ipv6Native": null,
+       "/properties/Ipv6NetmaskLength": null,
+       "/properties/OutpostArn": null,
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::Subnet"
+     },
+     "PrivateSubnetARouteTableAssociation": {
+      "createOnly": {
+       "/properties/RouteTableId": {
+        "ref": "network/PrivateRouteTable"
+       },
+       "/properties/SubnetId": {
+        "ref": "network/PrivateSubnetA"
+       }
+      },
+      "type": "AWS::EC2::SubnetRouteTableAssociation"
+     },
+     "PrivateSubnetB": {
+      "createOnly": {
+       "/properties/AvailabilityZone": {
+        "Fn::Select": [
+         1,
+         {
+          "Fn::GetAZs": ""
+         }
+        ]
+       },
+       "/properties/AvailabilityZoneId": null,
+       "/properties/CidrBlock": {
+        "Fn::Select": [
+         12,
+         {
+          "Fn::Cidr": [
+           "10.30.0.0/16",
+           13,
+           8
+          ]
+         }
+        ]
+       },
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/Ipv6IpamPoolId": null,
+       "/properties/Ipv6Native": null,
+       "/properties/Ipv6NetmaskLength": null,
+       "/properties/OutpostArn": null,
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::Subnet"
+     },
+     "PrivateSubnetBRouteTableAssociation": {
+      "createOnly": {
+       "/properties/RouteTableId": {
+        "ref": "network/PrivateRouteTable"
+       },
+       "/properties/SubnetId": {
+        "ref": "network/PrivateSubnetB"
+       }
+      },
+      "type": "AWS::EC2::SubnetRouteTableAssociation"
+     },
+     "ProxyFromNodeIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/ProxySecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "ProxySecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "RDS Proxy: database port from the nodes, egress to the database only",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-proxy-dev",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "ProxyToDatabaseEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/ProxySecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "PublicInternetRoute": {
+      "createOnly": {
+       "/properties/DestinationCidrBlock": "0.0.0.0/0",
+       "/properties/DestinationIpv6CidrBlock": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/RouteTableId": {
+        "ref": "network/PublicRouteTable"
+       }
+      },
+      "type": "AWS::EC2::Route"
+     },
+     "PublicRouteTable": {
+      "createOnly": {
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::RouteTable"
+     },
+     "PublicSubnetA": {
+      "createOnly": {
+       "/properties/AvailabilityZone": {
+        "Fn::Select": [
+         0,
+         {
+          "Fn::GetAZs": ""
+         }
+        ]
+       },
+       "/properties/AvailabilityZoneId": null,
+       "/properties/CidrBlock": {
+        "Fn::Select": [
+         1,
+         {
+          "Fn::Cidr": [
+           "10.30.0.0/16",
+           13,
+           8
+          ]
+         }
+        ]
+       },
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/Ipv6IpamPoolId": null,
+       "/properties/Ipv6Native": null,
+       "/properties/Ipv6NetmaskLength": null,
+       "/properties/OutpostArn": null,
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::Subnet"
+     },
+     "PublicSubnetARouteTableAssociation": {
+      "createOnly": {
+       "/properties/RouteTableId": {
+        "ref": "network/PublicRouteTable"
+       },
+       "/properties/SubnetId": {
+        "ref": "network/PublicSubnetA"
+       }
+      },
+      "type": "AWS::EC2::SubnetRouteTableAssociation"
+     },
+     "PublicSubnetB": {
+      "createOnly": {
+       "/properties/AvailabilityZone": {
+        "Fn::Select": [
+         1,
+         {
+          "Fn::GetAZs": ""
+         }
+        ]
+       },
+       "/properties/AvailabilityZoneId": null,
+       "/properties/CidrBlock": {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Cidr": [
+           "10.30.0.0/16",
+           13,
+           8
+          ]
+         }
+        ]
+       },
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/Ipv6IpamPoolId": null,
+       "/properties/Ipv6Native": null,
+       "/properties/Ipv6NetmaskLength": null,
+       "/properties/OutpostArn": null,
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::Subnet"
+     },
+     "PublicSubnetBRouteTableAssociation": {
+      "createOnly": {
+       "/properties/RouteTableId": {
+        "ref": "network/PublicRouteTable"
+       },
+       "/properties/SubnetId": {
+        "ref": "network/PublicSubnetB"
+       }
+      },
+      "type": "AWS::EC2::SubnetRouteTableAssociation"
+     },
+     "RotationSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Rotation function: no ingress, egress 443 and the database",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-rotation-dev",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "RotationToDatabaseEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/RotationSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "S3Endpoint": {
+      "createOnly": {
+       "/properties/DnsOptions/PrivateDnsPreference": null,
+       "/properties/DnsOptions/PrivateDnsSpecifiedDomains": null,
+       "/properties/ResourceConfigurationArn": null,
+       "/properties/ServiceName": "com.amazonaws.${AWS::Region}.s3",
+       "/properties/ServiceNetworkArn": null,
+       "/properties/ServiceRegion": null,
+       "/properties/VpcEndpointType": "Gateway",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::VPCEndpoint"
+     },
+     "Vpc": {
+      "createOnly": {
+       "/properties/CidrBlock": "10.30.0.0/16",
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/VpcEncryptionControl": null
+      },
+      "type": "AWS::EC2::VPC"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-network-dev"
+   },
+   "registry": {
+    "resources": {
+     "Repository": {
+      "createOnly": {
+       "/properties/EncryptionConfiguration": {
+        "EncryptionType": "KMS",
+        "KmsKey": {
+         "ref": "security/DataKeyAlias"
+        }
+       },
+       "/properties/EncryptionConfiguration/EncryptionType": "KMS",
+       "/properties/EncryptionConfiguration/KmsKey": {
+        "ref": "security/DataKeyAlias"
+       },
+       "/properties/RepositoryName": "ecr-useast2-oecalc-eks-dev"
+      },
+      "type": "AWS::ECR::Repository"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-registry-dev"
+   },
+   "rotation": {
+    "resources": {
+     "AppSecretRotation": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/AppSecret"
+       }
+      },
+      "type": "AWS::SecretsManager::RotationSchedule"
+     },
+     "ErrorsAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-db-rotation-errors-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "FunctionLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/lambda/fnc-useast2-oecalc-eks-db-rotation-dev"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "FunctionRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-db-rotation-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "FunctionRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-db-rotation-dev",
+       "/properties/RoleName": {
+        "ref": "rotation/FunctionRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "MasterSecretRotation": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/DbInstanceDev.MasterUserSecret.SecretArn"
+       }
+      },
+      "type": "AWS::SecretsManager::RotationSchedule"
+     },
+     "RotationFunction": {
+      "createOnly": {
+       "/properties/FunctionName": "fnc-useast2-oecalc-eks-db-rotation-dev"
+      },
+      "type": "AWS::Serverless::Function"
+     },
+     "SecretsManagerPermission": {
+      "createOnly": {
+       "/properties/Action": "lambda:InvokeFunction",
+       "/properties/EventSourceToken": null,
+       "/properties/FunctionName": {
+        "ref": "rotation/RotationFunction"
+       },
+       "/properties/FunctionUrlAuthType": null,
+       "/properties/InvokedViaFunctionUrl": null,
+       "/properties/Principal": "secretsmanager.amazonaws.com",
+       "/properties/PrincipalOrgID": null,
+       "/properties/SourceAccount": {
+        "Ref": "AWS::AccountId"
+       },
+       "/properties/SourceArn": {
+        "ref": "database/AppSecret"
+       }
+      },
+      "type": "AWS::Lambda::Permission"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-rotation-dev"
+   },
+   "scheduler": {
+    "resources": {
+     "DownSchedule": {
+      "createOnly": {
+       "/properties/Name": "sch-useast2-oecalc-eks-nat-down-dev"
+      },
+      "type": "AWS::Scheduler::Schedule"
+     },
+     "ErrorsAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-nat-errors-dev"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "FunctionLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/lambda/fnc-useast2-oecalc-eks-nat-dev"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "FunctionRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-nat-fnc-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "FunctionRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-nat-fnc-dev",
+       "/properties/RoleName": {
+        "ref": "scheduler/FunctionRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "KeepNatParameter": {
+      "createOnly": {
+       "/properties/Name": "/oecalc/dev/eks/nat-keep-up"
+      },
+      "type": "AWS::SSM::Parameter"
+     },
+     "NatSchedulerFunction": {
+      "createOnly": {
+       "/properties/FunctionName": "fnc-useast2-oecalc-eks-nat-dev"
+      },
+      "type": "AWS::Serverless::Function"
+     },
+     "SchedulerRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-nat-sch-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "SchedulerRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-nat-sch-dev",
+       "/properties/RoleName": {
+        "ref": "scheduler/SchedulerRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "UpSchedule": {
+      "createOnly": {
+       "/properties/Name": "sch-useast2-oecalc-eks-nat-up-dev"
+      },
+      "type": "AWS::Scheduler::Schedule"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-scheduler-dev"
+   },
+   "security": {
+    "resources": {
+     "AlertsEmailSubscription": {
+      "createOnly": {
+       "/properties/Endpoint": {
+        "Ref": "SupportEmail"
+       },
+       "/properties/Protocol": "email",
+       "/properties/TopicArn": {
+        "ref": "security/AlertsTopic"
+       }
+      },
+      "type": "AWS::SNS::Subscription"
+     },
+     "AlertsTopic": {
+      "createOnly": {
+       "/properties/FifoTopic": null,
+       "/properties/TopicName": "sns-useast2-oecalc-eks-alerts-dev"
+      },
+      "type": "AWS::SNS::Topic"
+     },
+     "AlertsTopicPolicy": {
+      "createOnly": {},
+      "type": "AWS::SNS::TopicPolicy"
+     },
+     "DataKey": {
+      "createOnly": {
+       "/properties/KeySpec": null,
+       "/properties/KeyUsage": null,
+       "/properties/MultiRegion": null,
+       "/properties/Origin": null
+      },
+      "type": "AWS::KMS::Key"
+     },
+     "DataKeyAlias": {
+      "createOnly": {
+       "/properties/AliasName": "alias/kms-useast2-oecalc-eks-dev"
+      },
+      "type": "AWS::KMS::Alias"
+     },
+     "SecretsKey": {
+      "createOnly": {
+       "/properties/KeySpec": null,
+       "/properties/KeyUsage": null,
+       "/properties/MultiRegion": null,
+       "/properties/Origin": null
+      },
+      "type": "AWS::KMS::Key"
+     },
+     "SecretsKeyAlias": {
+      "createOnly": {
+       "/properties/AliasName": "alias/kms-useast2-oecalc-eks-secrets-dev"
+      },
+      "type": "AWS::KMS::Alias"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-security-dev"
+   },
+   "storage": {
+    "resources": {
+     "AlbLogBucket": {
+      "createOnly": {
+       "/properties/BucketName": "bckt-useast2-oecalc-eks-alb-logs-${AWS::AccountId}-dev",
+       "/properties/BucketNamePrefix": null,
+       "/properties/BucketNamespace": null
+      },
+      "type": "AWS::S3::Bucket"
+     },
+     "AlbLogBucketPolicy": {
+      "createOnly": {
+       "/properties/Bucket": {
+        "ref": "storage/AlbLogBucket"
+       }
+      },
+      "type": "AWS::S3::BucketPolicy"
+     },
+     "DeadLetterQueue": {
+      "createOnly": {
+       "/properties/FifoQueue": null,
+       "/properties/QueueName": "sqs-useast2-oecalc-eks-ingest-dlq-dev"
+      },
+      "type": "AWS::SQS::Queue"
+     },
+     "DeadLetterQueuePolicy": {
+      "createOnly": {},
+      "type": "AWS::SQS::QueuePolicy"
+     },
+     "IngestAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "calculator",
+       "/properties/ServiceAccount": "ingest"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "IngestBucket": {
+      "createOnly": {
+       "/properties/BucketName": "bckt-useast2-oecalc-eks-ingest-${AWS::AccountId}-dev",
+       "/properties/BucketNamePrefix": null,
+       "/properties/BucketNamespace": null
+      },
+      "type": "AWS::S3::Bucket"
+     },
+     "IngestBucketPolicy": {
+      "createOnly": {
+       "/properties/Bucket": {
+        "ref": "storage/IngestBucket"
+       }
+      },
+      "type": "AWS::S3::BucketPolicy"
+     },
+     "IngestQueue": {
+      "createOnly": {
+       "/properties/FifoQueue": null,
+       "/properties/QueueName": "sqs-useast2-oecalc-eks-ingest-dev"
+      },
+      "type": "AWS::SQS::Queue"
+     },
+     "IngestQueuePolicy": {
+      "createOnly": {},
+      "type": "AWS::SQS::QueuePolicy"
+     },
+     "IngestRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-ingest-dev"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "IngestRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-ingest-dev",
+       "/properties/RoleName": {
+        "ref": "storage/IngestRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-storage-dev"
+   }
+  },
+  "prod": {
+   "alarms": {
+    "resources": {
+     "BuildFailuresAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-build-failures-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "DeadLetterQueueAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-ingest-dlq-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthEventsDeadLetterQueue": {
+      "createOnly": {
+       "/properties/FifoQueue": null,
+       "/properties/QueueName": "sqs-useast2-oecalc-eks-health-events-dlq-prod"
+      },
+      "type": "AWS::SQS::Queue"
+     },
+     "HealthEventsDeadLetterQueuePolicy": {
+      "createOnly": {},
+      "type": "AWS::SQS::QueuePolicy"
+     },
+     "HealthRule": {
+      "createOnly": {
+       "/properties/Name": "evr-useast2-oecalc-eks-health-prod"
+      },
+      "type": "AWS::Events::Rule"
+     },
+     "HealthyHostsAddAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-add-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthyHostsDivAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-div-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthyHostsHistoryAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-history-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthyHostsMulAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-mul-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "HealthyHostsSubAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-healthy-hosts-sub-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "IngestQueueAgeAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-ingest-queue-age-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "LoadBalancer5xxAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-alb-5xx-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "NodesInServiceAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-nodes-in-service-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "ProxyAuthFailuresAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-proxy-auth-errors-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "ProxyDatabaseFailuresAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-proxy-db-errors-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "RdsConnectionsAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-rds-connections-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "RdsCpuAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-rds-cpu-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "RdsFreeStorageAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-rds-free-storage-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "RdsFreeableMemoryAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-rds-memory-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "ReminderRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-reminder-sch-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "ReminderRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-reminder-sch-prod",
+       "/properties/RoleName": {
+        "ref": "alarms/ReminderRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "ReminderSchedule": {
+      "createOnly": {
+       "/properties/Name": "sch-useast2-oecalc-eks-reminder-prod"
+      },
+      "type": "AWS::Scheduler::Schedule"
+     },
+     "Target5xxAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-target-5xx-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-alarms-prod"
+   },
+   "argocd": {
+    "resources": {
+     "ArgoCdCapability": {
+      "createOnly": {
+       "/properties/CapabilityName": "ekscp-useast2-oecalc-argocd-prod",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Configuration/ArgoCd/AwsIdc": {
+        "IdcInstanceArn": {
+         "Ref": "IdcInstanceArn"
+        },
+        "IdcRegion": {
+         "Ref": "IdcRegion"
+        }
+       },
+       "/properties/Configuration/ArgoCd/EndpointPrefix": null,
+       "/properties/Configuration/ArgoCd/Namespace": "argocd",
+       "/properties/Type": "ARGOCD"
+      },
+      "type": "AWS::EKS::Capability"
+     },
+     "CapabilityRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-argocd-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "SyncEventsDeadLetterAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alrm-useast2-oecalc-eks-argocd-dlq-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "SyncEventsDeadLetterQueue": {
+      "createOnly": {
+       "/properties/FifoQueue": null,
+       "/properties/QueueName": "sqs-useast2-oecalc-eks-argocd-events-dlq-prod"
+      },
+      "type": "AWS::SQS::Queue"
+     },
+     "SyncEventsDeadLetterQueuePolicy": {
+      "createOnly": {},
+      "type": "AWS::SQS::QueuePolicy"
+     },
+     "SyncRule": {
+      "createOnly": {
+       "/properties/Name": "evr-useast2-oecalc-eks-argocd-sync-prod"
+      },
+      "type": "AWS::Events::Rule"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-argocd-prod"
+   },
+   "bastion": {
+    "resources": {
+     "BastionAccessEntry": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/PrincipalArn": {
+        "ref": "bastion/BastionRole.Arn"
+       },
+       "/properties/Type": "STANDARD"
+      },
+      "type": "AWS::EKS::AccessEntry"
+     },
+     "BastionInstance": {
+      "createOnly": {
+       "/properties/AvailabilityZone": null,
+       "/properties/CpuOptions": null,
+       "/properties/ElasticGpuSpecifications": null,
+       "/properties/ElasticInferenceAccelerators": null,
+       "/properties/EnclaveOptions": null,
+       "/properties/HibernationOptions": null,
+       "/properties/HostResourceGroupArn": null,
+       "/properties/ImageId": {
+        "ssm": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+       },
+       "/properties/Ipv6AddressCount": null,
+       "/properties/Ipv6Addresses": null,
+       "/properties/KeyName": null,
+       "/properties/LaunchTemplate": null,
+       "/properties/LicenseSpecifications": null,
+       "/properties/NetworkInterfaces": [
+        {
+         "AssociatePublicIpAddress": false,
+         "DeviceIndex": "0",
+         "GroupSet": [
+          {
+           "ref": "network/BastionSecurityGroup"
+          }
+         ],
+         "SubnetId": {
+          "ref": "network/PrivateSubnetA"
+         }
+        }
+       ],
+       "/properties/PlacementGroupName": null,
+       "/properties/PrivateIpAddress": null,
+       "/properties/SecurityGroups": null,
+       "/properties/SubnetId": null
+      },
+      "type": "AWS::EC2::Instance"
+     },
+     "BastionInstanceProfile": {
+      "createOnly": {
+       "/properties/InstanceProfileName": "iamr-useast2-oecalc-eks-bastion-prod",
+       "/properties/Path": null
+      },
+      "type": "AWS::IAM::InstanceProfile"
+     },
+     "BastionRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-bastion-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "ClusterFromBastionIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 443,
+       "/properties/GroupId": {
+        "ref": "cluster/Cluster.ClusterSecurityGroupId"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/BastionSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 443
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "SessionDocument": {
+      "createOnly": {
+       "/properties/DocumentType": "Session",
+       "/properties/Name": "ssmd-useast2-oecalc-eks-bastion-prod"
+      },
+      "type": "AWS::SSM::Document"
+     },
+     "SessionLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/ssm/session/useast2-oecalc-eks-bastion-prod"
+      },
+      "type": "AWS::Logs::LogGroup"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-bastion-prod"
+   },
+   "cluster": {
+    "resources": {
+     "AutoscalerAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "kube-system",
+       "/properties/ServiceAccount": "cluster-autoscaler"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "AutoscalerReadPolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-autoscaler-read-prod",
+       "/properties/RoleName": {
+        "ref": "cluster/AutoscalerRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "AutoscalerRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-autoscaler-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "AutoscalerWritePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-autoscaler-write-prod",
+       "/properties/RoleName": {
+        "ref": "cluster/AutoscalerRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "CalcAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "calculator",
+       "/properties/ServiceAccount": "calc"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "CalcRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-calc-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "CalcRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-calc-prod",
+       "/properties/RoleName": {
+        "ref": "cluster/CalcRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "Cluster": {
+      "createOnly": {
+       "/properties/AccessConfig/BootstrapClusterCreatorAdminPermissions": false,
+       "/properties/BootstrapSelfManagedAddons": false,
+       "/properties/EncryptionConfig": [
+        {
+         "Provider": {
+          "KeyArn": {
+           "ref": "security/SecretsKey.Arn"
+          }
+         },
+         "Resources": [
+          "secrets"
+         ]
+        }
+       ],
+       "/properties/KubernetesNetworkConfig/IpFamily": "ipv4",
+       "/properties/KubernetesNetworkConfig/ServiceIpv4Cidr": "172.20.0.0/16",
+       "/properties/Name": "eksc-useast2-oecalc-prod",
+       "/properties/OutpostConfig": null,
+       "/properties/RoleArn": {
+        "ref": "cluster/ClusterRole.Arn"
+       }
+      },
+      "type": "AWS::EKS::Cluster"
+     },
+     "ClusterLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/eks/eksc-useast2-oecalc-prod/cluster"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "ClusterRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-cluster-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "ClusterRoleSecretsKeyPolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-cluster-secrets-prod",
+       "/properties/RoleName": {
+        "ref": "cluster/ClusterRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "CoreDnsAddon": {
+      "createOnly": {
+       "/properties/AddonName": "coredns",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     },
+     "HistoryAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "calculator",
+       "/properties/ServiceAccount": "history"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "HistoryRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-history-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "HistoryRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-history-prod",
+       "/properties/RoleName": {
+        "ref": "cluster/HistoryRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "KubeProxyAddon": {
+      "createOnly": {
+       "/properties/AddonName": "kube-proxy",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     },
+     "LbcAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "aws-load-balancer-controller",
+       "/properties/ServiceAccount": "aws-load-balancer-controller"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "LbcRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-lbc-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "LbcRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-lbc-prod",
+       "/properties/RoleName": {
+        "ref": "cluster/LbcRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "MetricsServerAddon": {
+      "createOnly": {
+       "/properties/AddonName": "metrics-server",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     },
+     "MigrateAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "calculator",
+       "/properties/ServiceAccount": "migrate"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "MigrateRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-migrate-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "MigrateRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-migrate-prod",
+       "/properties/RoleName": {
+        "ref": "cluster/MigrateRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "NodeGroup": {
+      "createOnly": {
+       "/properties/AmiType": "AL2023_ARM_64_STANDARD",
+       "/properties/CapacityType": "ON_DEMAND",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/DiskSize": null,
+       "/properties/InstanceTypes": [
+        "t4g.medium"
+       ],
+       "/properties/NodeRole": {
+        "ref": "cluster/NodeRole.Arn"
+       },
+       "/properties/NodegroupName": "eksng-useast2-oecalc-prod",
+       "/properties/RemoteAccess": null,
+       "/properties/Subnets": [
+        {
+         "ref": "network/PrivateSubnetA"
+        },
+        {
+         "ref": "network/PrivateSubnetB"
+        }
+       ]
+      },
+      "type": "AWS::EKS::Nodegroup"
+     },
+     "NodeLaunchTemplate": {
+      "createOnly": {
+       "/properties/LaunchTemplateName": "lt-useast2-oecalc-eks-node-prod"
+      },
+      "type": "AWS::EC2::LaunchTemplate"
+     },
+     "NodeRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-node-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "PodIdentityAgentAddon": {
+      "createOnly": {
+       "/properties/AddonName": "eks-pod-identity-agent",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     },
+     "VpcCniAddon": {
+      "createOnly": {
+       "/properties/AddonName": "vpc-cni",
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/NamespaceConfig": null
+      },
+      "type": "AWS::EKS::Addon"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-cluster-prod"
+   },
+   "database": {
+    "resources": {
+     "AppSecret": {
+      "createOnly": {
+       "/properties/Name": "sm-useast2-oecalc-eks-app-prod"
+      },
+      "type": "AWS::SecretsManager::Secret"
+     },
+     "AppSecretPolicy": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/AppSecret"
+       }
+      },
+      "type": "AWS::SecretsManager::ResourcePolicy"
+     },
+     "CursorSecret": {
+      "createOnly": {
+       "/properties/Name": "sm-useast2-oecalc-eks-cursor-prod"
+      },
+      "type": "AWS::SecretsManager::Secret"
+     },
+     "CursorSecretPolicy": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/CursorSecret"
+       }
+      },
+      "type": "AWS::SecretsManager::ResourcePolicy"
+     },
+     "DbInstanceProd": {
+      "createOnly": {
+       "/properties/BackupTarget": null,
+       "/properties/CharacterSetName": null,
+       "/properties/CustomIAMInstanceProfile": null,
+       "/properties/DBClusterIdentifier": null,
+       "/properties/DBInstanceIdentifier": "rds-useast2-oecalc-eks-prod",
+       "/properties/DBName": "calculator",
+       "/properties/DBSubnetGroupName": {
+        "ref": "database/SubnetGroup"
+       },
+       "/properties/DBSystemId": null,
+       "/properties/KmsKeyId": {
+        "ref": "security/DataKey.Arn"
+       },
+       "/properties/MasterUsername": "calcadmin",
+       "/properties/NcharCharacterSetName": null,
+       "/properties/SourceRegion": null,
+       "/properties/StorageEncrypted": true,
+       "/properties/Timezone": null
+      },
+      "type": "AWS::RDS::DBInstance"
+     },
+     "MasterSecretPolicy": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/DbInstanceProd.MasterUserSecret.SecretArn"
+       }
+      },
+      "type": "AWS::SecretsManager::ResourcePolicy"
+     },
+     "ParameterGroup": {
+      "createOnly": {
+       "/properties/DBParameterGroupName": "dbpg-useast2-oecalc-eks-prod",
+       "/properties/Description": "Calculator database: TLS required",
+       "/properties/Family": "postgres17"
+      },
+      "type": "AWS::RDS::DBParameterGroup"
+     },
+     "PostgresqlLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/rds/instance/rds-useast2-oecalc-eks-prod/postgresql"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "Proxy": {
+      "createOnly": {
+       "/properties/DBProxyName": "rdsp-useast2-oecalc-eks-prod",
+       "/properties/EndpointNetworkType": null,
+       "/properties/EngineFamily": "POSTGRESQL",
+       "/properties/TargetConnectionNetworkType": null,
+       "/properties/VpcSubnetIds": [
+        {
+         "ref": "network/PrivateSubnetA"
+        },
+        {
+         "ref": "network/PrivateSubnetB"
+        }
+       ]
+      },
+      "type": "AWS::RDS::DBProxy"
+     },
+     "ProxyLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/rds/proxy/rdsp-useast2-oecalc-eks-prod"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "ProxyRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-proxy-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "ProxyRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-proxy-prod",
+       "/properties/RoleName": {
+        "ref": "database/ProxyRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "ProxyTargetGroup": {
+      "createOnly": {
+       "/properties/DBProxyName": {
+        "ref": "database/Proxy"
+       },
+       "/properties/TargetGroupName": "default"
+      },
+      "type": "AWS::RDS::DBProxyTargetGroup"
+     },
+     "SubnetGroup": {
+      "createOnly": {
+       "/properties/DBSubnetGroupName": "dbsg-useast2-oecalc-eks-prod"
+      },
+      "type": "AWS::RDS::DBSubnetGroup"
+     },
+     "UpgradeLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/rds/instance/rds-useast2-oecalc-eks-prod/upgrade"
+      },
+      "type": "AWS::Logs::LogGroup"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-database-prod"
+   },
+   "deploy": {
+    "resources": {
+     "BuildLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/codebuild/cbp-useast2-oecalc-eks-deploy-prod"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "ClusterFromBuildIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 443,
+       "/properties/GroupId": {
+        "ref": "cluster/Cluster.ClusterSecurityGroupId"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/CodeBuildSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 443
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "DeployAccessEntry": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/PrincipalArn": {
+        "ref": "deploy/DeployRole.Arn"
+       },
+       "/properties/Type": "STANDARD"
+      },
+      "type": "AWS::EKS::AccessEntry"
+     },
+     "DeployProject": {
+      "createOnly": {
+       "/properties/Name": "cbp-useast2-oecalc-eks-deploy-prod"
+      },
+      "type": "AWS::CodeBuild::Project"
+     },
+     "DeployRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-deploy-prod"
+      },
+      "type": "AWS::IAM::Role"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-deploy-prod"
+   },
+   "network": {
+    "resources": {
+     "AlbSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Load balancer: HTTPS and HTTP from the internet, egress to the pods and to the token issuer keys",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-alb-prod",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "AlbToNodeEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/FromPort": 8443,
+       "/properties/GroupId": {
+        "ref": "network/AlbSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 8443
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "BastionSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Bastion: no ingress (Session Manager only), egress 443",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-bastion-prod",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "CodeBuildSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Deployment build: no ingress, egress 443 (cluster endpoint, ECR, SSM, S3 through the NAT)",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-codebuild-prod",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "DatabaseFromNodeIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "DatabaseFromProxyIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/ProxySecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "DatabaseFromRotationIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/RotationSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "DatabaseSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "PostgreSQL: database port only from the proxy, the nodes and the rotation function",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-db-prod",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "FlowLog": {
+      "createOnly": {
+       "/properties/DeliverCrossAccountRole": null,
+       "/properties/DeliverLogsPermissionArn": {
+        "ref": "network/FlowLogRole.Arn"
+       },
+       "/properties/DestinationOptions": null,
+       "/properties/LogDestination": {
+        "ref": "network/FlowLogGroup.Arn"
+       },
+       "/properties/LogDestinationType": "cloud-watch-logs",
+       "/properties/LogFormat": null,
+       "/properties/LogGroupName": null,
+       "/properties/MaxAggregationInterval": null,
+       "/properties/ResourceId": {
+        "ref": "network/Vpc"
+       },
+       "/properties/ResourceType": "VPC",
+       "/properties/TagFieldSpecifications": null,
+       "/properties/TrafficType": "ALL"
+      },
+      "type": "AWS::EC2::FlowLog"
+     },
+     "FlowLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/oecalc/prod/eks/vpc-flow"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "FlowLogRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-flowlog-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "FlowLogRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-flowlog-prod",
+       "/properties/RoleName": {
+        "ref": "network/FlowLogRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "InternetGateway": {
+      "createOnly": {},
+      "type": "AWS::EC2::InternetGateway"
+     },
+     "InternetGatewayAttachment": {
+      "createOnly": {
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::VPCGatewayAttachment"
+     },
+     "NatEip": {
+      "createOnly": {
+       "/properties/Address": null,
+       "/properties/IpamPoolId": null,
+       "/properties/NetworkBorderGroup": null,
+       "/properties/TransferAddress": null
+      },
+      "type": "AWS::EC2::EIP"
+     },
+     "NatEipB": {
+      "createOnly": {
+       "/properties/Address": null,
+       "/properties/IpamPoolId": null,
+       "/properties/NetworkBorderGroup": null,
+       "/properties/TransferAddress": null
+      },
+      "type": "AWS::EC2::EIP"
+     },
+     "NatGatewayA": {
+      "createOnly": {
+       "/properties/AllocationId": {
+        "ref": "network/NatEip.AllocationId"
+       },
+       "/properties/AvailabilityMode": null,
+       "/properties/ConnectivityType": null,
+       "/properties/PrivateIpAddress": null,
+       "/properties/SubnetId": {
+        "ref": "network/PublicSubnetA"
+       },
+       "/properties/VpcId": null
+      },
+      "type": "AWS::EC2::NatGateway"
+     },
+     "NatGatewayB": {
+      "createOnly": {
+       "/properties/AllocationId": {
+        "ref": "network/NatEipB.AllocationId"
+       },
+       "/properties/AvailabilityMode": null,
+       "/properties/ConnectivityType": null,
+       "/properties/PrivateIpAddress": null,
+       "/properties/SubnetId": {
+        "ref": "network/PublicSubnetB"
+       },
+       "/properties/VpcId": null
+      },
+      "type": "AWS::EC2::NatGateway"
+     },
+     "NodeDnsTcpEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/FromPort": 53,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 53
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "NodeDnsTcpIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 53,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 53
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "NodeDnsUdpEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/FromPort": 53,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/IpProtocol": "udp",
+       "/properties/ToPort": 53
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "NodeDnsUdpIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 53,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "udp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 53
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "NodeFromAlbIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 8443,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/AlbSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 8443
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "NodeSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Nodes and pods: pod port from the load balancer, egress 443, DNS and the database path",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-node-prod",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "NodeToDatabaseEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "NodeToProxyEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/ProxySecurityGroup"
+       },
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "PrivateDefaultRouteA": {
+      "createOnly": {
+       "/properties/DestinationCidrBlock": "0.0.0.0/0",
+       "/properties/DestinationIpv6CidrBlock": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/RouteTableId": {
+        "ref": "network/PrivateRouteTable"
+       }
+      },
+      "type": "AWS::EC2::Route"
+     },
+     "PrivateDefaultRouteB": {
+      "createOnly": {
+       "/properties/DestinationCidrBlock": "0.0.0.0/0",
+       "/properties/DestinationIpv6CidrBlock": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/RouteTableId": {
+        "ref": "network/PrivateRouteTableB"
+       }
+      },
+      "type": "AWS::EC2::Route"
+     },
+     "PrivateRouteTable": {
+      "createOnly": {
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::RouteTable"
+     },
+     "PrivateRouteTableB": {
+      "createOnly": {
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::RouteTable"
+     },
+     "PrivateSubnetA": {
+      "createOnly": {
+       "/properties/AvailabilityZone": {
+        "Fn::Select": [
+         0,
+         {
+          "Fn::GetAZs": ""
+         }
+        ]
+       },
+       "/properties/AvailabilityZoneId": null,
+       "/properties/CidrBlock": {
+        "Fn::Select": [
+         11,
+         {
+          "Fn::Cidr": [
+           "10.31.0.0/16",
+           13,
+           8
+          ]
+         }
+        ]
+       },
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/Ipv6IpamPoolId": null,
+       "/properties/Ipv6Native": null,
+       "/properties/Ipv6NetmaskLength": null,
+       "/properties/OutpostArn": null,
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::Subnet"
+     },
+     "PrivateSubnetARouteTableAssociation": {
+      "createOnly": {
+       "/properties/RouteTableId": {
+        "ref": "network/PrivateRouteTable"
+       },
+       "/properties/SubnetId": {
+        "ref": "network/PrivateSubnetA"
+       }
+      },
+      "type": "AWS::EC2::SubnetRouteTableAssociation"
+     },
+     "PrivateSubnetB": {
+      "createOnly": {
+       "/properties/AvailabilityZone": {
+        "Fn::Select": [
+         1,
+         {
+          "Fn::GetAZs": ""
+         }
+        ]
+       },
+       "/properties/AvailabilityZoneId": null,
+       "/properties/CidrBlock": {
+        "Fn::Select": [
+         12,
+         {
+          "Fn::Cidr": [
+           "10.31.0.0/16",
+           13,
+           8
+          ]
+         }
+        ]
+       },
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/Ipv6IpamPoolId": null,
+       "/properties/Ipv6Native": null,
+       "/properties/Ipv6NetmaskLength": null,
+       "/properties/OutpostArn": null,
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::Subnet"
+     },
+     "PrivateSubnetBRouteTableAssociation": {
+      "createOnly": {
+       "/properties/RouteTableId": {
+        "ref": "network/PrivateRouteTableB"
+       },
+       "/properties/SubnetId": {
+        "ref": "network/PrivateSubnetB"
+       }
+      },
+      "type": "AWS::EC2::SubnetRouteTableAssociation"
+     },
+     "ProxyFromNodeIngress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/ProxySecurityGroup"
+       },
+       "/properties/GroupName": null,
+       "/properties/IpProtocol": "tcp",
+       "/properties/SourcePrefixListId": null,
+       "/properties/SourceSecurityGroupId": {
+        "ref": "network/NodeSecurityGroup"
+       },
+       "/properties/SourceSecurityGroupName": null,
+       "/properties/SourceSecurityGroupOwnerId": null,
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupIngress"
+     },
+     "ProxySecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "RDS Proxy: database port from the nodes, egress to the database only",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-proxy-prod",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "ProxyToDatabaseEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/ProxySecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "PublicInternetRoute": {
+      "createOnly": {
+       "/properties/DestinationCidrBlock": "0.0.0.0/0",
+       "/properties/DestinationIpv6CidrBlock": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/RouteTableId": {
+        "ref": "network/PublicRouteTable"
+       }
+      },
+      "type": "AWS::EC2::Route"
+     },
+     "PublicRouteTable": {
+      "createOnly": {
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::RouteTable"
+     },
+     "PublicSubnetA": {
+      "createOnly": {
+       "/properties/AvailabilityZone": {
+        "Fn::Select": [
+         0,
+         {
+          "Fn::GetAZs": ""
+         }
+        ]
+       },
+       "/properties/AvailabilityZoneId": null,
+       "/properties/CidrBlock": {
+        "Fn::Select": [
+         1,
+         {
+          "Fn::Cidr": [
+           "10.31.0.0/16",
+           13,
+           8
+          ]
+         }
+        ]
+       },
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/Ipv6IpamPoolId": null,
+       "/properties/Ipv6Native": null,
+       "/properties/Ipv6NetmaskLength": null,
+       "/properties/OutpostArn": null,
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::Subnet"
+     },
+     "PublicSubnetARouteTableAssociation": {
+      "createOnly": {
+       "/properties/RouteTableId": {
+        "ref": "network/PublicRouteTable"
+       },
+       "/properties/SubnetId": {
+        "ref": "network/PublicSubnetA"
+       }
+      },
+      "type": "AWS::EC2::SubnetRouteTableAssociation"
+     },
+     "PublicSubnetB": {
+      "createOnly": {
+       "/properties/AvailabilityZone": {
+        "Fn::Select": [
+         1,
+         {
+          "Fn::GetAZs": ""
+         }
+        ]
+       },
+       "/properties/AvailabilityZoneId": null,
+       "/properties/CidrBlock": {
+        "Fn::Select": [
+         2,
+         {
+          "Fn::Cidr": [
+           "10.31.0.0/16",
+           13,
+           8
+          ]
+         }
+        ]
+       },
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/Ipv6IpamPoolId": null,
+       "/properties/Ipv6Native": null,
+       "/properties/Ipv6NetmaskLength": null,
+       "/properties/OutpostArn": null,
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::Subnet"
+     },
+     "PublicSubnetBRouteTableAssociation": {
+      "createOnly": {
+       "/properties/RouteTableId": {
+        "ref": "network/PublicRouteTable"
+       },
+       "/properties/SubnetId": {
+        "ref": "network/PublicSubnetB"
+       }
+      },
+      "type": "AWS::EC2::SubnetRouteTableAssociation"
+     },
+     "RotationSecurityGroup": {
+      "createOnly": {
+       "/properties/GroupDescription": "Rotation function: no ingress, egress 443 and the database",
+       "/properties/GroupName": "sgp-useast2-oecalc-eks-rotation-prod",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::SecurityGroup"
+     },
+     "RotationToDatabaseEgress": {
+      "createOnly": {
+       "/properties/CidrIp": null,
+       "/properties/CidrIpv6": null,
+       "/properties/DestinationPrefixListId": null,
+       "/properties/DestinationSecurityGroupId": {
+        "ref": "network/DatabaseSecurityGroup"
+       },
+       "/properties/FromPort": 5432,
+       "/properties/GroupId": {
+        "ref": "network/RotationSecurityGroup"
+       },
+       "/properties/IpProtocol": "tcp",
+       "/properties/ToPort": 5432
+      },
+      "type": "AWS::EC2::SecurityGroupEgress"
+     },
+     "S3Endpoint": {
+      "createOnly": {
+       "/properties/DnsOptions/PrivateDnsPreference": null,
+       "/properties/DnsOptions/PrivateDnsSpecifiedDomains": null,
+       "/properties/ResourceConfigurationArn": null,
+       "/properties/ServiceName": "com.amazonaws.${AWS::Region}.s3",
+       "/properties/ServiceNetworkArn": null,
+       "/properties/ServiceRegion": null,
+       "/properties/VpcEndpointType": "Gateway",
+       "/properties/VpcId": {
+        "ref": "network/Vpc"
+       }
+      },
+      "type": "AWS::EC2::VPCEndpoint"
+     },
+     "Vpc": {
+      "createOnly": {
+       "/properties/CidrBlock": "10.31.0.0/16",
+       "/properties/Ipv4IpamPoolId": null,
+       "/properties/Ipv4NetmaskLength": null,
+       "/properties/VpcEncryptionControl": null
+      },
+      "type": "AWS::EC2::VPC"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-network-prod"
+   },
+   "registry": {
+    "resources": {
+     "Repository": {
+      "createOnly": {
+       "/properties/EncryptionConfiguration": {
+        "EncryptionType": "KMS",
+        "KmsKey": {
+         "ref": "security/DataKeyAlias"
+        }
+       },
+       "/properties/EncryptionConfiguration/EncryptionType": "KMS",
+       "/properties/EncryptionConfiguration/KmsKey": {
+        "ref": "security/DataKeyAlias"
+       },
+       "/properties/RepositoryName": "ecr-useast2-oecalc-eks-prod"
+      },
+      "type": "AWS::ECR::Repository"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-registry-prod"
+   },
+   "rotation": {
+    "resources": {
+     "AppSecretRotation": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/AppSecret"
+       }
+      },
+      "type": "AWS::SecretsManager::RotationSchedule"
+     },
+     "ErrorsAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-db-rotation-errors-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "FunctionLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/lambda/fnc-useast2-oecalc-eks-db-rotation-prod"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "FunctionRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-db-rotation-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "FunctionRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-db-rotation-prod",
+       "/properties/RoleName": {
+        "ref": "rotation/FunctionRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "MasterSecretRotation": {
+      "createOnly": {
+       "/properties/SecretId": {
+        "ref": "database/DbInstanceProd.MasterUserSecret.SecretArn"
+       }
+      },
+      "type": "AWS::SecretsManager::RotationSchedule"
+     },
+     "RotationFunction": {
+      "createOnly": {
+       "/properties/FunctionName": "fnc-useast2-oecalc-eks-db-rotation-prod"
+      },
+      "type": "AWS::Serverless::Function"
+     },
+     "SecretsManagerPermission": {
+      "createOnly": {
+       "/properties/Action": "lambda:InvokeFunction",
+       "/properties/EventSourceToken": null,
+       "/properties/FunctionName": {
+        "ref": "rotation/RotationFunction"
+       },
+       "/properties/FunctionUrlAuthType": null,
+       "/properties/InvokedViaFunctionUrl": null,
+       "/properties/Principal": "secretsmanager.amazonaws.com",
+       "/properties/PrincipalOrgID": null,
+       "/properties/SourceAccount": {
+        "Ref": "AWS::AccountId"
+       },
+       "/properties/SourceArn": {
+        "ref": "database/AppSecret"
+       }
+      },
+      "type": "AWS::Lambda::Permission"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-rotation-prod"
+   },
+   "scheduler": {
+    "resources": {
+     "ErrorsAlarm": {
+      "createOnly": {
+       "/properties/AlarmName": "alm-useast2-oecalc-eks-nat-errors-prod"
+      },
+      "type": "AWS::CloudWatch::Alarm"
+     },
+     "FunctionLogGroup": {
+      "createOnly": {
+       "/properties/LogGroupName": "/aws/lambda/fnc-useast2-oecalc-eks-nat-prod"
+      },
+      "type": "AWS::Logs::LogGroup"
+     },
+     "FunctionRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-nat-fnc-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "FunctionRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-nat-fnc-prod",
+       "/properties/RoleName": {
+        "ref": "scheduler/FunctionRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     },
+     "KeepNatParameter": {
+      "createOnly": {
+       "/properties/Name": "/oecalc/prod/eks/nat-keep-up"
+      },
+      "type": "AWS::SSM::Parameter"
+     },
+     "NatSchedulerFunction": {
+      "createOnly": {
+       "/properties/FunctionName": "fnc-useast2-oecalc-eks-nat-prod"
+      },
+      "type": "AWS::Serverless::Function"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-scheduler-prod"
+   },
+   "security": {
+    "resources": {
+     "AlertsEmailSubscription": {
+      "createOnly": {
+       "/properties/Endpoint": {
+        "Ref": "SupportEmail"
+       },
+       "/properties/Protocol": "email",
+       "/properties/TopicArn": {
+        "ref": "security/AlertsTopic"
+       }
+      },
+      "type": "AWS::SNS::Subscription"
+     },
+     "AlertsTopic": {
+      "createOnly": {
+       "/properties/FifoTopic": null,
+       "/properties/TopicName": "sns-useast2-oecalc-eks-alerts-prod"
+      },
+      "type": "AWS::SNS::Topic"
+     },
+     "AlertsTopicPolicy": {
+      "createOnly": {},
+      "type": "AWS::SNS::TopicPolicy"
+     },
+     "DataKey": {
+      "createOnly": {
+       "/properties/KeySpec": null,
+       "/properties/KeyUsage": null,
+       "/properties/MultiRegion": null,
+       "/properties/Origin": null
+      },
+      "type": "AWS::KMS::Key"
+     },
+     "DataKeyAlias": {
+      "createOnly": {
+       "/properties/AliasName": "alias/kms-useast2-oecalc-eks-prod"
+      },
+      "type": "AWS::KMS::Alias"
+     },
+     "SecretsKey": {
+      "createOnly": {
+       "/properties/KeySpec": null,
+       "/properties/KeyUsage": null,
+       "/properties/MultiRegion": null,
+       "/properties/Origin": null
+      },
+      "type": "AWS::KMS::Key"
+     },
+     "SecretsKeyAlias": {
+      "createOnly": {
+       "/properties/AliasName": "alias/kms-useast2-oecalc-eks-secrets-prod"
+      },
+      "type": "AWS::KMS::Alias"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-security-prod"
+   },
+   "storage": {
+    "resources": {
+     "AlbLogBucket": {
+      "createOnly": {
+       "/properties/BucketName": "bckt-useast2-oecalc-eks-alb-logs-${AWS::AccountId}-prod",
+       "/properties/BucketNamePrefix": null,
+       "/properties/BucketNamespace": null
+      },
+      "type": "AWS::S3::Bucket"
+     },
+     "AlbLogBucketPolicy": {
+      "createOnly": {
+       "/properties/Bucket": {
+        "ref": "storage/AlbLogBucket"
+       }
+      },
+      "type": "AWS::S3::BucketPolicy"
+     },
+     "DeadLetterQueue": {
+      "createOnly": {
+       "/properties/FifoQueue": null,
+       "/properties/QueueName": "sqs-useast2-oecalc-eks-ingest-dlq-prod"
+      },
+      "type": "AWS::SQS::Queue"
+     },
+     "DeadLetterQueuePolicy": {
+      "createOnly": {},
+      "type": "AWS::SQS::QueuePolicy"
+     },
+     "IngestAssociation": {
+      "createOnly": {
+       "/properties/ClusterName": {
+        "ref": "cluster/Cluster"
+       },
+       "/properties/Namespace": "calculator",
+       "/properties/ServiceAccount": "ingest"
+      },
+      "type": "AWS::EKS::PodIdentityAssociation"
+     },
+     "IngestBucket": {
+      "createOnly": {
+       "/properties/BucketName": "bckt-useast2-oecalc-eks-ingest-${AWS::AccountId}-prod",
+       "/properties/BucketNamePrefix": null,
+       "/properties/BucketNamespace": null
+      },
+      "type": "AWS::S3::Bucket"
+     },
+     "IngestBucketPolicy": {
+      "createOnly": {
+       "/properties/Bucket": {
+        "ref": "storage/IngestBucket"
+       }
+      },
+      "type": "AWS::S3::BucketPolicy"
+     },
+     "IngestQueue": {
+      "createOnly": {
+       "/properties/FifoQueue": null,
+       "/properties/QueueName": "sqs-useast2-oecalc-eks-ingest-prod"
+      },
+      "type": "AWS::SQS::Queue"
+     },
+     "IngestQueuePolicy": {
+      "createOnly": {},
+      "type": "AWS::SQS::QueuePolicy"
+     },
+     "IngestRole": {
+      "createOnly": {
+       "/properties/Path": null,
+       "/properties/RoleName": "iamr-useast2-oecalc-eks-ingest-prod"
+      },
+      "type": "AWS::IAM::Role"
+     },
+     "IngestRolePolicy": {
+      "createOnly": {
+       "/properties/PolicyName": "iamp-useast2-oecalc-eks-ingest-prod",
+       "/properties/RoleName": {
+        "ref": "storage/IngestRole"
+       }
+      },
+      "type": "AWS::IAM::RolePolicy"
+     }
+    },
+    "stack": "stk-useast2-oecalc-eks-storage-prod"
+   }
+  }
+ },
+ "source": {
+  "commit": "6768527",
+  "repository": "over-engineered-simple-calculator-aws-eks-version",
+  "schemas": "createOnlyProperties of the cfn-lint resource schemas {\"schema_date\": \"2026-11-19T22:10:19Z\"}, us-east-2"
+ }
+}

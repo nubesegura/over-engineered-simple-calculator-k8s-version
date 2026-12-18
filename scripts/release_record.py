@@ -13,7 +13,8 @@ leaves the clone as it was before the commit, so a rerun cannot report success).
 mode disable sets `enabled: false` and keeps the rest, which makes Argo CD prune the application (the first step of
 its destroy); with no file there is nothing to disable. Equal values: no commit, exit 0 and the word "unchanged". It
 prints the commit id of the configuration repository as `config-commit <sha>` (and writes `config_commit=<sha>` to
-GITHUB_OUTPUT when set). Every printed line passes the redaction filter.
+GITHUB_OUTPUT when set). Every error line passes the redaction filter; the other lines hold only a path, a commit
+id, an address or a fixed phrase.
 
 dev commits directly to the branch of the clone. prod (requirement 5.2) never writes to the base branch: the commit goes
 to a new branch `release/<app>-<run id>-<attempt>` and the script opens a pull request against `main` (the clone
@@ -228,8 +229,11 @@ def call_api(path: str, payload: dict[str, str] | None = None) -> Any:
 
 
 def refuse_open_release_pull_request(slug: str, app: str) -> None:
-    """A rerun or a second push must not stack a second pull request on the same file while one waits for review."""
-    pulls = call_api(f"{slug}/pulls?state=open&per_page=100")
+    """A rerun or a second push must not stack a second pull request on the same file while one waits for review.
+
+    Reads one page, newest first (100 entries): a release pull request is recent, so it is on that page.
+    """
+    pulls = call_api(f"{slug}/pulls?state=open&sort=created&direction=desc&per_page=100")
     prefix = f"release/{app}-"
     for pull in pulls if isinstance(pulls, list) else []:
         head = pull.get("head", {}).get("ref", "") if isinstance(pull, dict) else ""

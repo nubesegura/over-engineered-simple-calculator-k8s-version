@@ -125,7 +125,7 @@ Resources:
             Action:
               - kms:Decrypt
               - kms:GenerateDataKey
-            Resource: "*"
+            Resource: !Ref DataKeyArn
             Condition:
               ForAnyValue:StringEquals:
                 kms:ResourceAliases:

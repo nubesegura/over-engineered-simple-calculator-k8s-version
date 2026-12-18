@@ -150,7 +150,7 @@ def test_proxy_requires_tls_and_registers_the_application_secret(database: dict[
     assert proxy["RequireTLS"] is True
     assert proxy["EngineFamily"] == "POSTGRESQL"
     (auth,) = proxy["Auth"]
-    assert auth["SecretArn"] == {"Ref": "AppSecret"}
+    assert auth["SecretArn"] == {"Fn::If": ["IsProd", {"Ref": "AppSecretProd"}, {"Ref": "AppSecret"}]}
     assert auth["IAMAuth"] == "DISABLED"
     assert auth["AuthScheme"] == "SECRETS"
     assert database["Resources"]["ProxyTargetGroup"]["Properties"]["TargetGroupName"] == "default"
@@ -160,13 +160,15 @@ def test_proxy_role_is_scoped_to_the_application_secret(database: dict[str, Any]
     trust = database["Resources"]["ProxyRole"]["Properties"]["AssumeRolePolicyDocument"]["Statement"][0]
     assert trust["Principal"] == {"Service": "rds.amazonaws.com"}
     by_sid = {s["Sid"]: s for s in statements(database["Resources"]["ProxyRolePolicy"])}
-    assert by_sid["ReadTheApplicationSecret"]["Resource"] == {"Ref": "AppSecret"}
+    app_secret = {"Fn::If": ["IsProd", {"Ref": "AppSecretProd"}, {"Ref": "AppSecret"}]}
+    assert by_sid["ReadTheApplicationSecret"]["Resource"] == app_secret
     kms = by_sid["DecryptTheSecretWithTheDataKey"]
     assert kms["Action"] == "kms:Decrypt"
     assert "kms:ResourceAliases" in kms["Condition"]["ForAnyValue:StringEquals"]
     assert "kms:ViaService" in kms["Condition"]["StringEquals"]
     wildcards = [sid for sid, s in by_sid.items() if s["Resource"] == "*"]
-    assert wildcards == ["DecryptTheSecretWithTheDataKey"]
+    assert wildcards == []
+    assert kms["Resource"] == {"Ref": "DataKeyArn"}
 
 
 def test_database_outputs_are_not_exported_and_the_shared_ones_are_published_as_parameters(
@@ -252,6 +254,7 @@ def test_role_reaches_only_the_two_secrets_and_the_key_by_alias(rotation: dict[s
     assert "MasterSecretArn" in json.dumps(by_sid["ReadTheMasterSecret"]["Resource"])
     assert by_sid["ReadTheMasterSecret"]["Action"] == "secretsmanager:GetSecretValue"
     kms = by_sid["UseTheDataKeyThroughSecretsManager"]
+    assert kms["Resource"] == {"Ref": "DataKeyArn"}
     assert "kms:ResourceAliases" in kms["Condition"]["ForAnyValue:StringEquals"]
     assert "kms:ViaService" in kms["Condition"]["StringEquals"]
     forbidden = ("kms:CreateAlias", "kms:UpdateAlias", "kms:DeleteAlias", "iam:", "kms:*")
@@ -310,4 +313,6 @@ def test_cursor_secret_is_generated_json_encrypted_and_not_rotated(database: dic
     assert generated["PasswordLength"] == 48 and generated["ExcludePunctuation"] is True
     assert "SecretString" not in secret
     assert not of_type(database, "AWS::SecretsManager::RotationSchedule")
-    assert database["Outputs"]["CursorSecretArn"]["Value"] == {"Ref": "CursorSecret"}
+    assert database["Outputs"]["CursorSecretArn"]["Value"] == {
+        "Fn::If": ["IsProd", {"Ref": "CursorSecretProd"}, {"Ref": "CursorSecret"}]
+    }

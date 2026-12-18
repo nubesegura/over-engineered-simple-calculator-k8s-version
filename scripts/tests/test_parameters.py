@@ -73,3 +73,10 @@ def test_stacks_list_has_the_agreed_order_and_names() -> None:
         for entry in entries:
             assert entry["stack"] == f"stk-useast2-oecalc-eks-{entry['unit']}-{env}"
             assert entry["template"] == f"aws/templates/{entry['unit']}.yaml"
+
+
+def test_samconfig_has_no_managed_bucket_setting() -> None:
+    """The baseline artifacts bucket is passed with --s3-bucket; resolve_s3 would create a second bucket."""
+    text = (REPO / "aws" / "samconfig.toml").read_text(encoding="utf-8")
+    code = "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+    assert "resolve_s3" not in code

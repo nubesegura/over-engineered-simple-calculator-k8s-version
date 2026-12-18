@@ -576,6 +576,7 @@ def test_prod_with_an_open_release_pull_request_of_the_application_opens_no_seco
     assert api.requests == [] and branches(remote) == ["main"]
     assert git(prod_workdir, "diff", "--cached", "--name-only") == ""
     assert "state=open" in api.reads[0].full_url
+    assert "sort=created&direction=desc" in api.reads[0].full_url
 
 
 def test_prod_ignores_open_pull_requests_of_other_applications(prod_workdir: Path, api: FakeApi) -> None:

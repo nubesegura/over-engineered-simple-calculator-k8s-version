@@ -33,12 +33,22 @@ Parameters:
     MinLength: 3
     Description: Address that receives the alerts (GitHub secret SUPPORT_EMAIL; the owner confirms the subscription by hand)
 
+Conditions:
+  IsProd: !Equals [!Ref EnvType, prod]
+  IsDev: !Equals [!Ref EnvType, dev]
+
 Resources:
   # ---------------------------------------------------------
   # Data key: RDS, S3, SQS, SNS, ECR, Secrets Manager and the logs of this application
+  # DeletionPolicy and UpdateReplacePolicy take literal values only, so the key is declared twice with opposite
+  # conditions on EnvType (same pattern as the database instance): exactly one exists per environment. The prod
+  # copy is retained on stack delete or replacement; the dev copy is deletable. Keep both policies identical.
   # ---------------------------------------------------------
   DataKey:
     Type: AWS::KMS::Key
+    Condition: IsDev
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
       Description: !Sub "Data key of ${Context} eks (${EnvType}): RDS, S3, SQS, SNS, ECR, secrets, logs"
       Enabled: true # KMS-05
@@ -123,11 +133,101 @@ Resources:
         - Key: Name
           Value: !Sub "kms-${RegionCode}-${Context}-eks-${EnvType}"
 
+  DataKeyProd:
+    Type: AWS::KMS::Key
+    Condition: IsProd
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "Data key of ${Context} eks (${EnvType}): RDS, S3, SQS, SNS, ECR, secrets, logs"
+      Enabled: true # KMS-05
+      EnableKeyRotation: true # KMS-01
+      PendingWindowInDays: !Ref KmsDeletionWindowDays # KMS-02
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          # Lets IAM policies work. What each role may do (by alias, with kms:ViaService) is decided in the
+          # IAM policies of the stacks that use the key; alias management is never granted there.
+          - Sid: EnableIamPolicies
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: kms:*
+            Resource: "*"
+          # KMS-06: administration without data-plane actions (Encrypt, Decrypt, GenerateDataKey*).
+          - Sid: KeyAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${KeyAdminRoleName}"
+            Action:
+              - kms:Describe*
+              - kms:PutKeyPolicy
+              - kms:Create*
+              - kms:Update*
+              - kms:Enable*
+              - kms:RevokeGrant
+              - kms:List*
+              - kms:Disable*
+              - kms:Get*
+              - kms:Delete*
+              - kms:ScheduleKeyDeletion
+              - kms:CancelKeyDeletion
+              - kms:TagResource
+              - kms:UntagResource
+              - kms:RetireGrant
+            Resource: "*"
+          - Sid: CloudWatchLogs
+            Effect: Allow
+            Principal:
+              Service: !Sub "logs.${AWS::Region}.amazonaws.com"
+            Action:
+              - kms:Encrypt*
+              - kms:Decrypt*
+              - kms:ReEncrypt*
+              - kms:GenerateDataKey*
+              - kms:Describe*
+            Resource: "*"
+            Condition:
+              ArnLike:
+                kms:EncryptionContext:aws:logs:arn: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*"
+          # CloudWatch alarms and EventBridge rules publish to the encrypted alerts topic.
+          - Sid: AlarmAndRulePublishers
+            Effect: Allow
+            Principal:
+              Service:
+                - events.amazonaws.com
+                - cloudwatch.amazonaws.com
+            Action:
+              - kms:Decrypt
+              - kms:GenerateDataKey*
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          # S3 sends the ingestion events to the encrypted queue (bucket name fixed by the storage stack).
+          - Sid: IngestBucketEventsToQueue
+            Effect: Allow
+            Principal:
+              Service: s3.amazonaws.com
+            Action:
+              - kms:Decrypt
+              - kms:GenerateDataKey*
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:s3:::bckt-${RegionCode}-${Context}-eks-ingest-${AWS::AccountId}-${EnvType}"
+      Tags:
+        - Key: Name
+          Value: !Sub "kms-${RegionCode}-${Context}-eks-${EnvType}"
+
+
   DataKeyAlias:
     Type: AWS::KMS::Alias
     Properties:
       AliasName: !Sub "alias/kms-${RegionCode}-${Context}-eks-${EnvType}"
-      TargetKeyId: !Ref DataKey
+      TargetKeyId: !If [IsProd, !Ref DataKeyProd, !Ref DataKey]
 
   # ---------------------------------------------------------
   # SNS topic for alerts and alarms (encrypted with the data key, referenced by alias)
@@ -209,7 +309,7 @@ Resources:
       Type: String
       Tier: Standard
       Description: ARN of the data key, only for services that accept nothing but an ARN; read by the other stacks of the calculator as a stack parameter
-      Value: !GetAtt DataKey.Arn
+      Value: !If [IsProd, !GetAtt DataKeyProd.Arn, !GetAtt DataKey.Arn]
 
   AlertsTopicArnParameter:
     Type: AWS::SSM::Parameter
@@ -226,7 +326,7 @@ Outputs:
     Value: !Ref DataKeyAlias
   DataKeyArn:
     Description: ARN of the data key, only for services that accept nothing but an ARN (log groups)
-    Value: !GetAtt DataKey.Arn
+    Value: !If [IsProd, !GetAtt DataKeyProd.Arn, !GetAtt DataKey.Arn]
   AlertsTopicArn:
     Description: ARN of the alerts SNS topic
     Value: !Ref AlertsTopic

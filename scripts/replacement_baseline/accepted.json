@@ -1,0 +1,612 @@
+{
+ "entries": [
+  {
+   "kind": "logical-id-changed",
+   "env": "prod",
+   "unit": "database",
+   "logicalId": "AppSecret",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: the prod copy has another logical ID (DeletionPolicy Retain), so a prod stack created by spec 002 would delete the old resource and create a new one. No effect where prod was never deployed from the old repository. The secret values are lost with the old secrets."
+  },
+  {
+   "kind": "logical-id-changed",
+   "env": "prod",
+   "unit": "database",
+   "logicalId": "CursorSecret",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: the prod copy has another logical ID (DeletionPolicy Retain), so a prod stack created by spec 002 would delete the old resource and create a new one. No effect where prod was never deployed from the old repository. The secret values are lost with the old secrets."
+  },
+  {
+   "kind": "logical-id-changed",
+   "env": "prod",
+   "unit": "security",
+   "logicalId": "DataKey",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: the prod copy has another logical ID (DeletionPolicy Retain), so a prod stack created by spec 002 would delete the old resource and create a new one. No effect where prod was never deployed from the old repository. The new key has another key ID: data encrypted with the old key is not readable through the new one."
+  },
+  {
+   "kind": "logical-id-changed",
+   "env": "prod",
+   "unit": "storage",
+   "logicalId": "IngestBucket",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: the prod copy has another logical ID (DeletionPolicy Retain), so a prod stack created by spec 002 would delete the old resource and create a new one. No effect where prod was never deployed from the old repository. The bucket name is fixed: the new bucket cannot be created while the old one exists, and the objects stay in the old one."
+  },
+  {
+   "kind": "relocated",
+   "env": "*",
+   "unit": "cluster",
+   "logicalId": "CalcRole",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the identity unit of this repository creates the same physical names that the spec 002 cluster stack owns. Where the cluster stack of spec 002 exists, creating them fails with AlreadyExists until the old stack (or the roles) is deleted: needs a deployment order or an import."
+  },
+  {
+   "kind": "relocated",
+   "env": "*",
+   "unit": "cluster",
+   "logicalId": "CalcRolePolicy",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the identity unit of this repository creates the same physical names that the spec 002 cluster stack owns. Where the cluster stack of spec 002 exists, creating them fails with AlreadyExists until the old stack (or the roles) is deleted: needs a deployment order or an import."
+  },
+  {
+   "kind": "relocated",
+   "env": "*",
+   "unit": "cluster",
+   "logicalId": "HistoryRole",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the identity unit of this repository creates the same physical names that the spec 002 cluster stack owns. Where the cluster stack of spec 002 exists, creating them fails with AlreadyExists until the old stack (or the roles) is deleted: needs a deployment order or an import."
+  },
+  {
+   "kind": "relocated",
+   "env": "*",
+   "unit": "cluster",
+   "logicalId": "HistoryRolePolicy",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the identity unit of this repository creates the same physical names that the spec 002 cluster stack owns. Where the cluster stack of spec 002 exists, creating them fails with AlreadyExists until the old stack (or the roles) is deleted: needs a deployment order or an import."
+  },
+  {
+   "kind": "relocated",
+   "env": "*",
+   "unit": "cluster",
+   "logicalId": "MigrateRole",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the identity unit of this repository creates the same physical names that the spec 002 cluster stack owns. Where the cluster stack of spec 002 exists, creating them fails with AlreadyExists until the old stack (or the roles) is deleted: needs a deployment order or an import."
+  },
+  {
+   "kind": "relocated",
+   "env": "*",
+   "unit": "cluster",
+   "logicalId": "MigrateRolePolicy",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the identity unit of this repository creates the same physical names that the spec 002 cluster stack owns. Where the cluster stack of spec 002 exists, creating them fails with AlreadyExists until the old stack (or the roles) is deleted: needs a deployment order or an import."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "alarms",
+   "logicalId": "BuildFailuresAlarm",
+   "status": "intended",
+   "reason": "Stays with the platform repository (spec 003 move inventory (M2.1), row of templates/alarms.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "alarms",
+   "logicalId": "HealthEventsDeadLetterQueue",
+   "status": "intended",
+   "reason": "Stays with the platform repository (spec 003 move inventory (M2.1), row of templates/alarms.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "alarms",
+   "logicalId": "HealthEventsDeadLetterQueuePolicy",
+   "status": "intended",
+   "reason": "Stays with the platform repository (spec 003 move inventory (M2.1), row of templates/alarms.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "alarms",
+   "logicalId": "HealthRule",
+   "status": "intended",
+   "reason": "Stays with the platform repository (spec 003 move inventory (M2.1), row of templates/alarms.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "alarms",
+   "logicalId": "NodesInServiceAlarm",
+   "status": "intended",
+   "reason": "Stays with the platform repository (spec 003 move inventory (M2.1), row of templates/alarms.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "alarms",
+   "logicalId": "ReminderRole",
+   "status": "intended",
+   "reason": "Stays with the platform repository (spec 003 move inventory (M2.1), row of templates/alarms.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "alarms",
+   "logicalId": "ReminderRolePolicy",
+   "status": "intended",
+   "reason": "Stays with the platform repository (spec 003 move inventory (M2.1), row of templates/alarms.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "alarms",
+   "logicalId": "ReminderSchedule",
+   "status": "intended",
+   "reason": "Stays with the platform repository (spec 003 move inventory (M2.1), row of templates/alarms.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "AlbSecurityGroup",
+   "status": "intended",
+   "reason": "The load balancer security groups (frontend and backend) belong to the platform, per application (platform contract 1.1.0: apps/<app>/alb-frontend-security-group-id and alb-backend-security-group-id). The move inventory row is older than that change."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "AlbToNodeEgress",
+   "status": "intended",
+   "reason": "Replaced by the per-application backend security group of the platform (spec 003 move inventory (M2.1), row of templates/network.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "BastionSecurityGroup",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "CodeBuildSecurityGroup",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "FlowLog",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "FlowLogGroup",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "FlowLogRole",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "FlowLogRolePolicy",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "InternetGateway",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "InternetGatewayAttachment",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NatEip",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NatEipB",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NatGatewayA",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NatGatewayB",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NodeDnsTcpEgress",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NodeDnsTcpIngress",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NodeDnsUdpEgress",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NodeDnsUdpIngress",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NodeFromAlbIngress",
+   "status": "intended",
+   "reason": "Replaced by the per-application backend security group of the platform (spec 003 move inventory (M2.1), row of templates/network.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NodeSecurityGroup",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NodeToDatabaseEgress",
+   "status": "intended",
+   "reason": "Open question Q4 of the spec 003 move inventory (M2.1), decided 2026-12-15: both rules are dropped, not moved (egress rules live on the platform node group; the ingress rules on the proxy and database groups stay)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "NodeToProxyEgress",
+   "status": "intended",
+   "reason": "Open question Q4 of the spec 003 move inventory (M2.1), decided 2026-12-15: both rules are dropped, not moved (egress rules live on the platform node group; the ingress rules on the proxy and database groups stay)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PrivateDefaultRouteA",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PrivateDefaultRouteB",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PrivateRouteTable",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PrivateRouteTableB",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PrivateSubnetA",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PrivateSubnetARouteTableAssociation",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PrivateSubnetB",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PrivateSubnetBRouteTableAssociation",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PublicInternetRoute",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PublicRouteTable",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PublicSubnetA",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PublicSubnetARouteTableAssociation",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PublicSubnetB",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "PublicSubnetBRouteTableAssociation",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "S3Endpoint",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "Vpc",
+   "status": "intended",
+   "reason": "Kept by the platform repository (spec 003 move inventory (M2.1), row of templates/network.yaml); the calculator reads the values from /platform/<env>/network/*."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "security",
+   "logicalId": "SecretsKey",
+   "status": "intended",
+   "reason": "Only the cluster stack used it; kept by the platform (spec 003 move inventory (M2.1), row of templates/security.yaml)."
+  },
+  {
+   "kind": "removed",
+   "env": "*",
+   "unit": "security",
+   "logicalId": "SecretsKeyAlias",
+   "status": "intended",
+   "reason": "Only the cluster stack used it; kept by the platform (spec 003 move inventory (M2.1), row of templates/security.yaml)."
+  },
+  {
+   "kind": "replaced",
+   "env": "prod",
+   "unit": "database",
+   "logicalId": "AppSecretPolicy",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: follows the recreated key, secret or bucket above (reference to the new logical ID)."
+  },
+  {
+   "kind": "replaced",
+   "env": "prod",
+   "unit": "database",
+   "logicalId": "CursorSecretPolicy",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: follows the recreated key, secret or bucket above (reference to the new logical ID)."
+  },
+  {
+   "kind": "replaced",
+   "env": "prod",
+   "unit": "database",
+   "logicalId": "DbInstanceProd",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: follows the recreated key, secret or bucket above (reference to the new logical ID). KmsKeyId is create-only: the prod database instance would be replaced (new empty database) if prod was deployed from the old repository."
+  },
+  {
+   "kind": "replaced",
+   "env": "*",
+   "unit": "database",
+   "logicalId": "Proxy",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the value now comes from the platform contract (/platform/<env>/...), which cannot be compared with the spec 002 resource offline. Replaced unless the platform publishes the identical value (for example the same VPC or subnets)."
+  },
+  {
+   "kind": "replaced",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "DatabaseFromNodeIngress",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the value now comes from the platform contract (/platform/<env>/...), which cannot be compared with the spec 002 resource offline. Replaced unless the platform publishes the identical value (for example the same VPC or subnets)."
+  },
+  {
+   "kind": "replaced",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "DatabaseSecurityGroup",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the value now comes from the platform contract (/platform/<env>/...), which cannot be compared with the spec 002 resource offline. Replaced unless the platform publishes the identical value (for example the same VPC or subnets)."
+  },
+  {
+   "kind": "replaced",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "ProxyFromNodeIngress",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the value now comes from the platform contract (/platform/<env>/...), which cannot be compared with the spec 002 resource offline. Replaced unless the platform publishes the identical value (for example the same VPC or subnets)."
+  },
+  {
+   "kind": "replaced",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "ProxySecurityGroup",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the value now comes from the platform contract (/platform/<env>/...), which cannot be compared with the spec 002 resource offline. Replaced unless the platform publishes the identical value (for example the same VPC or subnets)."
+  },
+  {
+   "kind": "replaced",
+   "env": "*",
+   "unit": "network",
+   "logicalId": "RotationSecurityGroup",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the value now comes from the platform contract (/platform/<env>/...), which cannot be compared with the spec 002 resource offline. Replaced unless the platform publishes the identical value (for example the same VPC or subnets)."
+  },
+  {
+   "kind": "replaced",
+   "env": "prod",
+   "unit": "rotation",
+   "logicalId": "AppSecretRotation",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: follows the recreated key, secret or bucket above (reference to the new logical ID)."
+  },
+  {
+   "kind": "replaced",
+   "env": "prod",
+   "unit": "rotation",
+   "logicalId": "SecretsManagerPermission",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: follows the recreated key, secret or bucket above (reference to the new logical ID)."
+  },
+  {
+   "kind": "replaced",
+   "env": "*",
+   "unit": "storage",
+   "logicalId": "IngestAssociation",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists: the value now comes from the platform contract (/platform/<env>/...), which cannot be compared with the spec 002 resource offline. Replaced unless the platform publishes the identical value (for example the same VPC or subnets). The namespace is read from the registration of the application: it must be calculator."
+  },
+  {
+   "kind": "replaced",
+   "env": "prod",
+   "unit": "storage",
+   "logicalId": "IngestBucketPolicy",
+   "status": "accepted-clean-environment",
+   "reason": "Warning if a spec 002 stack exists. Prod only: follows the recreated key, secret or bucket above (reference to the new logical ID)."
+  },
+  {
+   "kind": "unit-moved-out",
+   "env": "*",
+   "unit": "argocd",
+   "logicalId": "*",
+   "status": "intended",
+   "reason": "Whole stack moves to the platform repository (spec 003 move inventory (M2.1), row of templates/argocd.yaml); this repository no longer owns it."
+  },
+  {
+   "kind": "unit-moved-out",
+   "env": "*",
+   "unit": "bastion",
+   "logicalId": "*",
+   "status": "intended",
+   "reason": "Whole stack moves to the platform repository (spec 003 move inventory (M2.1), row of templates/bastion.yaml); this repository no longer owns it."
+  },
+  {
+   "kind": "unit-moved-out",
+   "env": "*",
+   "unit": "cluster",
+   "logicalId": "*",
+   "status": "intended",
+   "reason": "Whole stack moves to the platform repository (spec 003 move inventory (M2.1), row of templates/cluster.yaml); this repository no longer owns it."
+  },
+  {
+   "kind": "unit-moved-out",
+   "env": "*",
+   "unit": "deploy",
+   "logicalId": "*",
+   "status": "intended",
+   "reason": "Whole stack moves to the platform repository (spec 003 move inventory (M2.1), row of templates/deploy.yaml); this repository no longer owns it."
+  },
+  {
+   "kind": "unit-moved-out",
+   "env": "*",
+   "unit": "scheduler",
+   "logicalId": "*",
+   "status": "intended",
+   "reason": "Whole stack moves to the platform repository (spec 003 move inventory (M2.1), row of templates/scheduler.yaml); this repository no longer owns it."
+  }
+ ]
+}

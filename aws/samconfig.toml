@@ -3,9 +3,8 @@
 # parameters and tags come from aws/templates/stacks.json and aws/parameters/<env>.json, never from here), then
 # deploys each stack with a change set guarded against deletions and replacements.
 #
-# resolve_s3 = true makes SAM create and use its own managed stack (aws-sam-cli-managed-default) and
-# artifact bucket in the account: they are outside the naming convention and the mandatory tags, and they
-# stay after a teardown. The same bucket is the source of the deployment build (design decision D12).
+# The artifact bucket is the account baseline bucket; scripts/cfn_deploy.py passes it with --s3-bucket, so this
+# file carries no bucket setting (a managed bucket would be a second, untagged bucket outside the naming convention).
 version = 0.1
 
 [dev.global.parameters]
@@ -16,11 +15,9 @@ cached = false
 parallel = false
 
 [dev.package.parameters]
-resolve_s3 = true
 s3_prefix = "over-engineered-simple-calculator-k8s-version/dev"
 
 [dev.deploy.parameters]
-resolve_s3 = true
 s3_prefix = "over-engineered-simple-calculator-k8s-version/dev"
 capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND"
 confirm_changeset = true
@@ -37,11 +34,9 @@ cached = false
 parallel = false
 
 [prod.package.parameters]
-resolve_s3 = true
 s3_prefix = "over-engineered-simple-calculator-k8s-version/prod"
 
 [prod.deploy.parameters]
-resolve_s3 = true
 s3_prefix = "over-engineered-simple-calculator-k8s-version/prod"
 capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND"
 confirm_changeset = true

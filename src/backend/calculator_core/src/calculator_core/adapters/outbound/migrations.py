@@ -6,6 +6,7 @@ does not exist: afterwards the rotation function owns the password.
 """
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +22,21 @@ _CREATE_TABLE = sql.SQL(
 )
 
 
-def apply_migrations(connection: Connection[Any], directory: Path) -> list[str]:
-    """Apply the pending files of `directory`; return the versions applied by this call."""
+def apply_migrations(
+    connection: Connection[Any],
+    directory: Path,
+    before_file: Callable[[], None] | None = None,
+) -> list[str]:
+    """Apply the pending files of `directory`; return the versions applied by this call.
+
+    `before_file` runs before each file (the migrate job checks its time budget there).
+    """
     with connection.transaction():
         connection.execute(_CREATE_TABLE)
     applied: list[str] = []
     for path in sorted(directory.glob("*.sql")):
+        if before_file is not None:
+            before_file()
         with connection.transaction():
             # Serializes concurrent migration jobs until their transaction ends.
             connection.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY,))

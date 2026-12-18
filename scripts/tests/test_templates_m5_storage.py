@@ -37,14 +37,15 @@ def statement(document: dict[str, Any], sid: str) -> dict[str, Any]:
 
 def test_both_buckets_block_public_access_and_encrypt(storage: dict[str, Any]) -> None:
     buckets = of_type(storage, "AWS::S3::Bucket")
-    assert set(buckets) == {"IngestBucket", "AlbLogBucket"}
+    assert set(buckets) == {"IngestBucket", "IngestBucketProd", "AlbLogBucket"}
     for name, bucket in buckets.items():
         assert set(bucket["Properties"]["PublicAccessBlockConfiguration"].values()) == {True}, name
         assert bucket["Properties"]["OwnershipControls"]["Rules"] == [{"ObjectOwnership": "BucketOwnerEnforced"}]
-    (ingest_rule,) = props(storage, "IngestBucket")["BucketEncryption"]["ServerSideEncryptionConfiguration"]
-    assert ingest_rule["ServerSideEncryptionByDefault"]["SSEAlgorithm"] == "aws:kms"
-    key = json.dumps(ingest_rule["ServerSideEncryptionByDefault"]["KMSMasterKeyID"])
-    assert "DataKeyAlias" in key  # the data key by alias, never a key id
+    for name in ("IngestBucket", "IngestBucketProd"):
+        (ingest_rule,) = props(storage, name)["BucketEncryption"]["ServerSideEncryptionConfiguration"]
+        assert ingest_rule["ServerSideEncryptionByDefault"]["SSEAlgorithm"] == "aws:kms"
+        key = json.dumps(ingest_rule["ServerSideEncryptionByDefault"]["KMSMasterKeyID"])
+        assert "DataKeyAlias" in key  # the data key by alias, never a key id
     (log_rule,) = props(storage, "AlbLogBucket")["BucketEncryption"]["ServerSideEncryptionConfiguration"]
     assert log_rule["ServerSideEncryptionByDefault"]["SSEAlgorithm"] == "AES256"  # log delivery has no CMK support
 
@@ -102,11 +103,17 @@ def test_log_bucket_retention_comes_from_the_parameter_file(storage: dict[str, A
 
 
 def test_lifecycle_has_a_rule_for_each_prefix(storage: dict[str, Any]) -> None:
-    rules = props(storage, "IngestBucket")["LifecycleConfiguration"]["Rules"]
-    by_prefix = {r["Prefix"]: r for r in rules if "Prefix" in r}
-    assert set(by_prefix) == {"incoming/", "processed/", "rejected/", "reports/"}
-    assert all(r["Status"] == "Enabled" for r in rules)
-    assert all("NoncurrentVersionExpiration" in r for r in by_prefix.values())  # versioning must not grow forever
+    expected_days = {
+        "IngestBucket": {"incoming/": 30, "processed/": 30, "rejected/": 30, "reports/": 30},
+        "IngestBucketProd": {"incoming/": 30, "processed/": 90, "rejected/": 90, "reports/": 365},
+    }
+    for name, days in expected_days.items():
+        rules = props(storage, name)["LifecycleConfiguration"]["Rules"]
+        by_prefix = {r["Prefix"]: r for r in rules if "Prefix" in r}
+        assert set(by_prefix) == {"incoming/", "processed/", "rejected/", "reports/"}
+        assert {k: v["ExpirationInDays"] for k, v in by_prefix.items()} == days
+        assert all(r["Status"] == "Enabled" for r in rules)
+        assert all("NoncurrentVersionExpiration" in r for r in by_prefix.values())  # versioning must not grow forever
 
 
 def test_only_csv_files_under_incoming_notify_the_queue(
@@ -117,7 +124,8 @@ def test_only_csv_files_under_incoming_notify_the_queue(
     assert config["Queue"] == {"Fn::GetAtt": ["IngestQueue", "Arn"]}
     rules = {r["Name"]: r["Value"] for r in config["Filter"]["S3Key"]["Rules"]}
     assert rules == {"prefix": "incoming/", "suffix": ".csv"}
-    assert storage["Resources"]["IngestBucket"]["DependsOn"] == "IngestQueuePolicy"
+    for name in ("IngestBucket", "IngestBucketProd"):
+        assert storage["Resources"][name]["DependsOn"] == "IngestQueuePolicy"
 
 
 def test_queues_are_encrypted_and_redrive_after_the_configured_receives(
@@ -202,9 +210,10 @@ def test_ingest_role_is_scoped_to_its_queue_prefixes_and_secret(
     publish = statement(document, "PublishToTheAlertsTopic")
     assert publish["Action"] == "sns:Publish" and publish["Resource"] == {"Ref": "AlertsTopicArn"}
     # objects are read and removed under incoming/ only; results are written under three other prefixes only
-    assert statement(document, "ReadAndRemoveIncomingFiles")["Resource"]["Fn::Sub"].endswith("/incoming/*")
+    # (each resource is an Fn::Sub over the ARN of the bucket copy of the environment: [template, variables])
+    assert statement(document, "ReadAndRemoveIncomingFiles")["Resource"]["Fn::Sub"][0] == "${Arn}/incoming/*"
     writes = statement(document, "WriteResultsAndMovedFiles")
-    assert [r["Fn::Sub"].rsplit("/", 2)[1] for r in writes["Resource"]] == [
+    assert [r["Fn::Sub"][0].rsplit("/", 2)[1] for r in writes["Resource"]] == [
         "processed",
         "rejected",
         "reports",

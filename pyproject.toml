@@ -12,3 +12,7 @@ select = ["E", "F", "W", "I", "N", "B", "S", "UP", "SIM"]
 [tool.mypy]
 strict = true
 ignore_missing_imports = true
+
+[tool.coverage.run]
+# The CI coverage of the deployment scripts counts the production modules, not the test files.
+omit = ["scripts/tests/*"]
