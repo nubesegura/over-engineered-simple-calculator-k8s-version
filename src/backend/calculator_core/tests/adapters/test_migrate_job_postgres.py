@@ -8,6 +8,7 @@ has none); every statement is real.
 
 import json
 import os
+import secrets
 import shutil
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -41,8 +42,8 @@ MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
 DATABASE = "test_rds_calculator"
 MASTER = "test_rds_master"
 APP_USER = "test_rds_calc_app"
-MASTER_PASSWORD = "master-password"
-APP_PASSWORD = "application-password"
+MASTER_PASSWORD = secrets.token_hex(16)
+APP_PASSWORD = secrets.token_hex(16)
 
 
 def _drop_all(admin: psycopg.Connection[Any]) -> None:
