@@ -185,11 +185,13 @@ def _limit_session(connection: Any, settings: MigrateSettings, budget: TimeBudge
     """Check the budget, then cap the lock and statement timeouts by what is left of it."""
     budget.check()
     remaining_ms = int(budget.remaining_seconds() * 1000)
+    # set_config takes text: a bound Python int reaches the server as a number and matches no
+    # function.
     connection.execute(
         "SELECT set_config('lock_timeout', %s, false), set_config('statement_timeout', %s, false)",
         (
-            min(settings.lock_timeout_seconds * 1000, remaining_ms),
-            min(settings.statement_timeout_seconds * 1000, remaining_ms),
+            str(min(settings.lock_timeout_seconds * 1000, remaining_ms)),
+            str(min(settings.statement_timeout_seconds * 1000, remaining_ms)),
         ),
     )
 
