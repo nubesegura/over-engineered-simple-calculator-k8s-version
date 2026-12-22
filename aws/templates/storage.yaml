@@ -1,9 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Storage stack: the CSV ingestion bucket (data key, versioning, Block Public Access, TLS-only policy, lifecycle
-  per prefix) with its event notification to an encrypted SQS queue and dead-letter queue, the load balancer
-  access log bucket (SSE-S3, TLS-only, log delivery for the regional account) and the ingest pod identity role
-  with its association (the platform cluster and the identity stack exist before this one).
+  per prefix) with its event notification to an encrypted SQS queue and dead-letter queue, and the ingest pod
+  identity role with its association (the platform cluster and the identity stack exist before this one).
 
 Parameters:
   EnvType:
@@ -16,16 +15,6 @@ Parameters:
   RegionCode:
     Type: String
     AllowedPattern: "^[a-z0-9]+$"
-  AlbLogRetentionDays:
-    Type: Number
-    MinValue: 1
-    Description: Days the load balancer access logs are kept (30 in dev, 90 in prod)
-  ElbLogDeliveryAccountId:
-    Type: String
-    AllowedPattern: "^[0-9]{12}$"
-    Description: >-
-      Account of Elastic Load Balancing for the region (public AWS documentation, "Enable access logs for your
-      Application Load Balancer"); it is the principal that writes the logs
   MaxReceiveCount:
     Type: Number
     Default: 3
@@ -332,70 +321,6 @@ Resources:
                 s3:TlsVersion: 1.2
 
   # ---------------------------------------------------------
-  # Load balancer access log bucket (log delivery does not support customer managed keys: SSE-S3)
-  # ---------------------------------------------------------
-  AlbLogBucket:
-    Type: AWS::S3::Bucket
-    Properties:
-      BucketName: !Sub "bckt-${RegionCode}-${Context}-eks-alb-logs-${AWS::AccountId}-${EnvType}"
-      OwnershipControls:
-        Rules:
-          - ObjectOwnership: BucketOwnerEnforced
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
-      VersioningConfiguration:
-        Status: Enabled
-      BucketEncryption:
-        ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault:
-              SSEAlgorithm: AES256
-      LifecycleConfiguration:
-        Rules:
-          - Id: expire-logs
-            Status: Enabled
-            ExpirationInDays: !Ref AlbLogRetentionDays
-            NoncurrentVersionExpiration:
-              NoncurrentDays: 1
-          - Id: abort-incomplete-uploads
-            Status: Enabled
-            AbortIncompleteMultipartUpload:
-              DaysAfterInitiation: 7
-      Tags:
-        - Key: Name
-          Value: !Sub "bckt-${RegionCode}-${Context}-eks-alb-logs-${AWS::AccountId}-${EnvType}"
-
-  AlbLogBucketPolicy:
-    Type: AWS::S3::BucketPolicy
-    Properties:
-      Bucket: !Ref AlbLogBucket
-      PolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Sid: DenyInsecureTransport
-            Effect: Deny
-            Principal: "*"
-            Action: s3:*
-            Resource:
-              - !GetAtt AlbLogBucket.Arn
-              - !Sub "${AlbLogBucket.Arn}/*"
-            Condition:
-              Bool:
-                aws:SecureTransport: "false"
-          # Only the load balancer service of the region, only this account's AWSLogs path: without prefix (what the
-          # platform ingress class configures) or under the prefix alb/
-          - Sid: LoadBalancerLogDelivery
-            Effect: Allow
-            Principal:
-              AWS: !Sub "arn:${AWS::Partition}:iam::${ElbLogDeliveryAccountId}:root"
-            Action: s3:PutObject
-            Resource:
-              - !Sub "${AlbLogBucket.Arn}/AWSLogs/${AWS::AccountId}/*"
-              - !Sub "${AlbLogBucket.Arn}/alb/AWSLogs/${AWS::AccountId}/*"
-
-  # ---------------------------------------------------------
   # Pod identity: the ingest worker (queue, bucket prefixes, application secret; the cluster stack owns the others)
   # ---------------------------------------------------------
   IngestRole:
@@ -532,8 +457,5 @@ Outputs:
     Value: !GetAtt DeadLetterQueue.QueueName
   DeadLetterQueueArn:
     Value: !GetAtt DeadLetterQueue.Arn
-  AlbLogBucketName:
-    Description: Bucket for the load balancer access logs (no prefix, or alb)
-    Value: !Ref AlbLogBucket
   IngestRoleArn:
     Value: !GetAtt IngestRole.Arn

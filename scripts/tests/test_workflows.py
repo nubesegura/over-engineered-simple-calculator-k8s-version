@@ -120,11 +120,10 @@ def test_the_contract_preflight_is_inside_the_deploy_script_before_every_change_
     assert step_index(deploy, "Owner guard") < step_index(deploy, "Dry run") < step_index(deploy, "Deploy the stacks")
 
 
-def test_support_email_and_the_elb_log_account_reach_the_script_by_name_only() -> None:
+def test_support_email_reaches_the_script_by_name_only() -> None:
     body = text("deploy.yml")
     assert "SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}" in body
-    assert "CFN_PARAM_ElbLogDeliveryAccountId: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}" in body
-    assert body.count("CFN_PARAM_ElbLogDeliveryAccountId") == body.count("cfn_deploy.py deploy")
+    assert "ELB_LOG_DELIVERY_ACCOUNT_ID" not in body
     assert body.count("SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}") == body.count("cfn_deploy.py deploy")
 
 

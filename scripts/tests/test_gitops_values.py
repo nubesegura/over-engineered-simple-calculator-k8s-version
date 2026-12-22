@@ -29,7 +29,6 @@ OUTPUTS = {
     "storage": {
         "IngestQueueUrl": "https://sqs.us-east-2.amazonaws.com/123456789012/sqs-useast2-oecalc-eks-ingest-dev",
         "IngestBucketName": "bckt-useast2-oecalc-eks-ingest-123456789012-dev",
-        "AlbLogBucketName": "bckt-useast2-oecalc-eks-alblogs-123456789012-dev",
     },
 }
 PARAMETERS = {
@@ -72,7 +71,7 @@ def test_the_published_keys_are_the_registration_allowlist() -> None:
     allowed = {
         "image.repository", "app.alertsTopicArn", "app.appSecretArn", "app.masterSecretArn", "cursor.secretArn",
         "app.dbHost", "app.dbInstanceHost", "app.dbName", "app.allowedOrigin", "ingress.certificateArn",
-        "ingress.securityGroupId", "ingress.wafAclArn", "ingress.accessLogs.bucket", "auth.userPoolId",
+        "ingress.securityGroupId", "ingress.wafAclArn", "auth.userPoolId",
         "auth.appClientId", "ingest.queueUrl", "ingest.bucketName",
     }  # fmt: skip
     assert set(gv.PUBLISHED_KEYS) - allowed == set()  # H-2: the backend group is passed by the platform, not published
@@ -91,7 +90,7 @@ def test_values_come_from_the_stacks_the_parameter_file_and_the_environment() ->
     assert values["app.dbHost"] == OUTPUTS["database"]["ProxyEndpoint"]
     assert values["app.dbInstanceHost"] == OUTPUTS["database"]["EndpointAddress"]
     assert values["ingest.bucketName"] == OUTPUTS["storage"]["IngestBucketName"]
-    assert values["ingress.accessLogs.bucket"] == OUTPUTS["storage"]["AlbLogBucketName"]
+    assert "ingress.accessLogs.bucket" not in values  # the platform class owns the access logs
     assert values["app.allowedOrigin"] == "https://app.example.invalid"
     assert values["auth.userPoolId"] == ENV["COGNITO_USER_POOL_ID"]
 

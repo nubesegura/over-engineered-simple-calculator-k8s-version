@@ -722,9 +722,8 @@ def test_unknown_unit_and_output_command(repo: Path, cli: FakeCli, capsys: pytes
 
 
 def test_every_real_template_gets_a_value_for_each_parameter_it_declares(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With the three values that live in GitHub, no parameter of the real templates is left without a value."""
+    """With the values that live in GitHub, no parameter of the real templates is left without a value."""
     monkeypatch.setenv("SUPPORT_EMAIL", "owner@example.invalid")
-    monkeypatch.setenv("CFN_PARAM_ElbLogDeliveryAccountId", "000000000000")
     monkeypatch.setenv("CFN_PARAM_LoadBalancerDimension", "app/x/y")
     for name in ("Add", "Sub", "Mul", "Div", "History"):
         monkeypatch.setenv(f"CFN_PARAM_TargetGroup{name}", "targetgroup/x/y")
@@ -734,13 +733,10 @@ def test_every_real_template_gets_a_value_for_each_parameter_it_declares(monkeyp
             assert {"EnvType", "RegionCode"} <= {p["ParameterKey"] for p in values}, (env, entry["unit"])
 
 
-def test_the_deploy_needs_the_two_github_values_it_cannot_read_from_a_file(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_deploy_needs_the_github_value_it_cannot_read_from_a_file(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SUPPORT_EMAIL", raising=False)
-    monkeypatch.delenv("CFN_PARAM_ElbLogDeliveryAccountId", raising=False)
     with pytest.raises(deploy.DeployError, match="SupportEmail"):
         deploy.stack_parameters("dev", REPO / "aws" / "templates" / "security.yaml")
-    with pytest.raises(deploy.DeployError, match="ElbLogDeliveryAccountId"):
-        deploy.stack_parameters("dev", REPO / "aws" / "templates" / "storage.yaml")
 
 
 def test_the_sam_bucket_comes_from_the_environment_and_goes_to_package(repo: Path, cli: FakeCli) -> None:

@@ -12,7 +12,6 @@
     "RotationWindowStartHourUtc": "14",
     "RotationWindowDuration": "8h",
     "LogRetentionDays": "14",
-    "AlbLogRetentionDays": "30",
     "ForceDestroyData": "true",
     "ImagesToKeep": "10",
     "WafAclParameterName": "",

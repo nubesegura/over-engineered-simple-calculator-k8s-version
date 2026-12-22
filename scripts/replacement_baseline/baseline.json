@@ -1887,22 +1887,6 @@
    },
    "storage": {
     "resources": {
-     "AlbLogBucket": {
-      "createOnly": {
-       "/properties/BucketName": "bckt-useast2-oecalc-eks-alb-logs-${AWS::AccountId}-dev",
-       "/properties/BucketNamePrefix": null,
-       "/properties/BucketNamespace": null
-      },
-      "type": "AWS::S3::Bucket"
-     },
-     "AlbLogBucketPolicy": {
-      "createOnly": {
-       "/properties/Bucket": {
-        "ref": "storage/AlbLogBucket"
-       }
-      },
-      "type": "AWS::S3::BucketPolicy"
-     },
      "DeadLetterQueue": {
       "createOnly": {
        "/properties/FifoQueue": null,
@@ -3656,22 +3640,6 @@
    },
    "storage": {
     "resources": {
-     "AlbLogBucket": {
-      "createOnly": {
-       "/properties/BucketName": "bckt-useast2-oecalc-eks-alb-logs-${AWS::AccountId}-prod",
-       "/properties/BucketNamePrefix": null,
-       "/properties/BucketNamespace": null
-      },
-      "type": "AWS::S3::Bucket"
-     },
-     "AlbLogBucketPolicy": {
-      "createOnly": {
-       "/properties/Bucket": {
-        "ref": "storage/AlbLogBucket"
-       }
-      },
-      "type": "AWS::S3::BucketPolicy"
-     },
      "DeadLetterQueue": {
       "createOnly": {
        "/properties/FifoQueue": null,

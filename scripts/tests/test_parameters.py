@@ -13,7 +13,6 @@ PLATFORM_ONLY = {
     "VpcCidr", "EnableFlowLogs", "NatGatewayPerAz", "NatSchedulerEnabled", "NatOffSchedule", "NatOnSchedule",
     "NatTimeZone", "EnableBastion", "KubernetesVersion", "ServiceIpv4Cidr", "NodeMinSize", "NodeDesiredSize",
     "NodeMaxSize", "GitHubOrganization", "ConfigRepositoryName", "BaselineConnectionParameterName",
-    "ElbLogDeliveryAccountId",
 }  # fmt: skip
 
 
@@ -60,7 +59,7 @@ def test_production_controls_are_on_and_dev_is_cheap() -> None:
     assert int(prod["DbBackupRetentionDays"]) == 15 and int(dev["DbBackupRetentionDays"]) == 1
     assert prod["EnableDbLogExports"] == "true" and dev["EnableDbLogExports"] == "false"
     assert prod["ForceDestroyData"] == "false" and dev["ForceDestroyData"] == "true"
-    assert int(prod["LogRetentionDays"]) == 90 and int(prod["AlbLogRetentionDays"]) >= 90
+    assert int(prod["LogRetentionDays"]) == 90
     assert "WafAclArn" not in prod and "WafAclArn" not in dev  # the ARN is read from SSM by name
     assert dev["WafAclParameterName"] == "" and prod["WafAclParameterName"].startswith("/")  # prod only
 
