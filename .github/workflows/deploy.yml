@@ -12,7 +12,7 @@ name: Deploy
 # The platform (cluster, network, Argo CD, controller) is deployed by its own repository; nothing here names a platform
 # resource except through the contract parameters /platform/<env>/... (scripts/contract_check.py). AWS access is
 # GitHub OIDC only. Nothing runs helm or kubectl: Argo CD deploys.
-# Variables of the GitHub environment (names only): AWS_REGION, ELB_LOG_DELIVERY_ACCOUNT_ID, COGNITO_USER_POOL_ID,
+# Variables of the GitHub environment (names only): AWS_REGION, COGNITO_USER_POOL_ID,
 # COGNITO_APP_CLIENT_ID, GITOPS_APP_ID, CONFIG_REPOSITORY. Secrets: ROLE_ARN, AWS_ACCOUNT_ID, SUPPORT_EMAIL,
 # GITOPS_APP_PRIVATE_KEY (the last one only for the recording job).
 # The secrets are read here from the GitHub environment of each job (environment: set from the input), so the callers
@@ -97,7 +97,6 @@ jobs:
         env:
           REPOSITORY_NAME: ${{ github.event.repository.name }}
           AWS_REGION: ${{ vars.AWS_REGION }}
-          ELB_LOG_DELIVERY_ACCOUNT_ID: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}
           COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
           COGNITO_APP_CLIENT_ID: ${{ vars.COGNITO_APP_CLIENT_ID }}
           GITOPS_APP_ID: ${{ vars.GITOPS_APP_ID }}
@@ -117,7 +116,7 @@ jobs:
           check "Tags.env-type" "$(jq -r '.Tags["env-type"] // empty' "$file")" "$ENVIRONMENT"
           check "Tags.repo-name" "$(jq -r '.Tags["repo-name"] // empty' "$file")" "$REPOSITORY_NAME"
           [ -n "$(jq -r '.Parameters.WebOrigin // empty' "$file")" ] || { echo "::error::WebOrigin is empty in $file"; missing=1; }
-          for variable in AWS_REGION ELB_LOG_DELIVERY_ACCOUNT_ID COGNITO_USER_POOL_ID COGNITO_APP_CLIENT_ID; do
+          for variable in AWS_REGION COGNITO_USER_POOL_ID COGNITO_APP_CLIENT_ID; do
             [ -n "${!variable}" ] || { echo "::error::Variable '$variable' is not set in the '$ENVIRONMENT' GitHub environment"; missing=1; }
           done
           if [ "$DRY_RUN" != "true" ]; then
@@ -188,14 +187,12 @@ jobs:
         if: ${{ inputs.environment == 'prod' || inputs.dry_run }}
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
-          CFN_PARAM_ElbLogDeliveryAccountId: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --through "$THROUGH_UNIT" --dry-run
 
       - name: Deploy the stacks (security through storage)
         if: ${{ !inputs.dry_run }}
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
-          CFN_PARAM_ElbLogDeliveryAccountId: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --through "$THROUGH_UNIT"
 
       # The chart values: stack outputs plus ingress.securityGroupId (value of
@@ -434,7 +431,6 @@ jobs:
       - name: Deploy the alarms stack
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
-          CFN_PARAM_ElbLogDeliveryAccountId: ${{ vars.ELB_LOG_DELIVERY_ACCOUNT_ID }}
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --only "$LAST_UNIT"
 
       - name: Deployment summary

@@ -11,7 +11,6 @@ from test_templates_m2 import (
     REPO,
     TEMPLATES,
     as_list,
-    env_parameters,
     load_cfn,
     of_type,
 )
@@ -37,7 +36,7 @@ def statement(document: dict[str, Any], sid: str) -> dict[str, Any]:
 
 def test_both_buckets_block_public_access_and_encrypt(storage: dict[str, Any]) -> None:
     buckets = of_type(storage, "AWS::S3::Bucket")
-    assert set(buckets) == {"IngestBucket", "IngestBucketProd", "AlbLogBucket"}
+    assert set(buckets) == {"IngestBucket", "IngestBucketProd"}
     for name, bucket in buckets.items():
         assert set(bucket["Properties"]["PublicAccessBlockConfiguration"].values()) == {True}, name
         assert bucket["Properties"]["OwnershipControls"]["Rules"] == [{"ObjectOwnership": "BucketOwnerEnforced"}]
@@ -46,8 +45,6 @@ def test_both_buckets_block_public_access_and_encrypt(storage: dict[str, Any]) -
         assert ingest_rule["ServerSideEncryptionByDefault"]["SSEAlgorithm"] == "aws:kms"
         key = json.dumps(ingest_rule["ServerSideEncryptionByDefault"]["KMSMasterKeyID"])
         assert "DataKeyAlias" in key  # the data key by alias, never a key id
-    (log_rule,) = props(storage, "AlbLogBucket")["BucketEncryption"]["ServerSideEncryptionConfiguration"]
-    assert log_rule["ServerSideEncryptionByDefault"]["SSEAlgorithm"] == "AES256"  # log delivery has no CMK support
 
 
 def test_ingest_bucket_is_versioned_and_named_by_convention(
@@ -65,7 +62,7 @@ def test_every_bucket_and_queue_policy_denies_insecure_transport(
         **of_type(storage, "AWS::S3::BucketPolicy"),
         **of_type(storage, "AWS::SQS::QueuePolicy"),
     }
-    assert len(policies) == 4
+    assert len(policies) == 3
     for name, policy in policies.items():
         denies = [s for s in policy["Properties"]["PolicyDocument"]["Statement"] if s["Sid"] == "DenyInsecureTransport"]
         assert len(denies) == 1, name
@@ -78,28 +75,11 @@ def test_ingest_bucket_policy_also_requires_tls_12(storage: dict[str, Any]) -> N
     assert old["Effect"] == "Deny" and old["Condition"] == {"NumericLessThan": {"s3:TlsVersion": 1.2}}
 
 
-def test_log_delivery_is_limited_to_the_regional_account_and_one_prefix(
-    storage: dict[str, Any],
-) -> None:
-    document = props(storage, "AlbLogBucketPolicy")["PolicyDocument"]
-    allow = statement(document, "LoadBalancerLogDelivery")
-    assert allow["Action"] == "s3:PutObject"
-    assert "${ElbLogDeliveryAccountId}" in allow["Principal"]["AWS"]["Fn::Sub"]
-    # the platform class sets no prefix (logs land under AWSLogs/), a prefixed delivery stays allowed; own account only
-    assert [r["Fn::Sub"] for r in allow["Resource"]] == [
-        "${AlbLogBucket.Arn}/AWSLogs/${AWS::AccountId}/*",
-        "${AlbLogBucket.Arn}/alb/AWSLogs/${AWS::AccountId}/*",
-    ]
-    # the only Allow statement; no wildcard principal gets anything
-    assert [s["Sid"] for s in document["Statement"] if s["Effect"] == "Allow"] == ["LoadBalancerLogDelivery"]
-
-
-@pytest.mark.parametrize(("env", "days"), [("dev", "30"), ("prod", "90")])
-def test_log_bucket_retention_comes_from_the_parameter_file(storage: dict[str, Any], env: str, days: str) -> None:
-    assert env_parameters(env)["AlbLogRetentionDays"] == days
-    rules = props(storage, "AlbLogBucket")["LifecycleConfiguration"]["Rules"]
-    expire = next(r for r in rules if r["Id"] == "expire-logs")
-    assert expire["ExpirationInDays"] == {"Ref": "AlbLogRetentionDays"}
+def test_the_stack_owns_no_load_balancer_log_bucket(storage: dict[str, Any]) -> None:
+    """The platform writes the access logs to the shared add-on bucket; nothing of it is created here."""
+    assert not {"AlbLogBucket", "AlbLogBucketPolicy"} & storage["Resources"].keys()
+    assert not {"AlbLogRetentionDays", "ElbLogDeliveryAccountId"} & storage["Parameters"].keys()
+    assert "AlbLogBucketName" not in storage["Outputs"]
 
 
 def test_lifecycle_has_a_rule_for_each_prefix(storage: dict[str, Any]) -> None:
@@ -255,15 +235,8 @@ def test_every_parameter_without_default_has_a_value_in_the_parameter_file(
     env: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("SUPPORT_EMAIL", "owner@example.invalid")
-    monkeypatch.setenv("CFN_PARAM_ElbLogDeliveryAccountId", "000000000000")  # a GitHub variable in the workflow
     given = {
         p["ParameterKey"]: p["ParameterValue"] for p in cfn_deploy.stack_parameters(env, TEMPLATES / "storage.yaml")
     }
-    assert {
-        "EnvType",
-        "RegionCode",
-        "AlbLogRetentionDays",
-        "ElbLogDeliveryAccountId",
-    } <= set(given)
+    assert {"EnvType", "RegionCode"} <= set(given)
     assert given["EnvType"] == env
-    assert len(given["ElbLogDeliveryAccountId"]) == 12

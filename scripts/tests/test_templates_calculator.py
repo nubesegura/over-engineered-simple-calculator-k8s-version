@@ -126,12 +126,6 @@ def test_no_account_number_or_email_in_the_templates(unit: str) -> None:
     assert not EMAIL.search(text)
 
 
-def test_elb_log_delivery_account_is_not_stored_in_a_file() -> None:
-    for env in ENVIRONMENTS:
-        assert "ElbLogDeliveryAccountId" not in load_parameters(env)["Parameters"]
-    assert "ElbLogDeliveryAccountId" in load_template("storage")["Parameters"]
-
-
 @pytest.mark.parametrize("unit", UNITS)
 def test_kms_actions_in_iam_policies_name_a_key_alias(unit: str) -> None:
     for name, resource in load_template(unit).get("Resources", {}).items():

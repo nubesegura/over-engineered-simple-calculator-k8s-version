@@ -25,8 +25,8 @@ Commands:
     params   --env dev --unit security                  print the parameters a stack would receive
 
 Parameter values come from aws/parameters/<env>.json (the only place with environment values). SUPPORT_EMAIL
-fills SupportEmail, and CFN_PARAM_<Name> overrides any parameter (values that live in GitHub, for example
-ElbLogDeliveryAccountId). The five mandatory tags of aws/parameters/<env>.json are applied as stack tags
+fills SupportEmail, and CFN_PARAM_<Name> overrides any parameter (values that live in GitHub). The five
+mandatory tags of aws/parameters/<env>.json are applied as stack tags
 (CloudFormation propagates them to the resources, so every stack of stacks.json carries all five); a parameter file
 without them is refused.
 

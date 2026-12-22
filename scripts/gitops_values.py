@@ -84,7 +84,6 @@ OUTPUT_KEYS: dict[str, tuple[str, str]] = {
     "app.dbHost": ("database", "ProxyEndpoint"),
     "app.dbInstanceHost": ("database", "EndpointAddress"),
     "app.dbName": ("database", "DbName"),
-    "ingress.accessLogs.bucket": ("storage", "AlbLogBucketName"),
     "ingest.queueUrl": ("storage", "IngestQueueUrl"),
     "ingest.bucketName": ("storage", "IngestBucketName"),
 }
@@ -143,7 +142,6 @@ def patterns(context: str, region: str = DEFAULT_REGION) -> dict[str, re.Pattern
         "ingress.wafAclArn": (
             rf"^arn:aws:wafv2:{zone}:[0-9]{{12}}:regional/webacl/[A-Za-z0-9_-]*{name}[A-Za-z0-9_-]*/[0-9a-f-]{{36}}$"
         ),
-        "ingress.accessLogs.bucket": bucket,
         "auth.userPoolId": rf"^{zone}_[A-Za-z0-9]{{9}}$",
         "auth.appClientId": r"^[a-z0-9]{20,40}$",
         "ingest.queueUrl": rf"^https://sqs\.{zone}\.amazonaws\.com/[0-9]{{12}}/[A-Za-z0-9_-]*{name}[A-Za-z0-9_-]*$",
