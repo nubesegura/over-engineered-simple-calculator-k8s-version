@@ -267,7 +267,7 @@ def test_each_file_gets_timeouts_capped_by_the_remaining_budget(
     limits = [params for _, params in connection.statements]
     # 95 s left: configured 30 s lock and 60 s statement; 55 s left: statement capped to 55 s;
     # 15 s left before the application user: both capped to 15 s.
-    assert limits == [(30000, 60000), (30000, 55000), (15000, 15000)]
+    assert limits == [("30000", "60000"), ("30000", "55000"), ("15000", "15000")]
 
 
 def test_a_run_that_spends_the_budget_between_files_fails_with_the_budget_line(
