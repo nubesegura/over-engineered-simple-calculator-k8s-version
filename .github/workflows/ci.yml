@@ -231,7 +231,7 @@ jobs:
               --set-string "image.digest=sha256:$(printf 'a%.0s' {1..64})" \
               --set-string app.alertsTopicArn=arn:aws:sns:us-east-2:000000000000:example-alerts \
               --set-string app.appSecretArn=arn:aws:secretsmanager:us-east-2:000000000000:secret:example-app \
-              --set-string app.masterSecretArn=arn:aws:secretsmanager:us-east-2:000000000000:secret:example-master \
+              --set-string 'app.masterSecretArn=arn:aws:secretsmanager:us-east-2:000000000000:secret:rds!db-1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d-AbC123' \
               --set-string app.dbHost=proxy.example.invalid \
               --set-string app.dbInstanceHost=instance.example.invalid \
               --set-string ingress.certificateArn=arn:aws:acm:us-east-2:000000000000:certificate/example \

@@ -11,6 +11,7 @@
       {"unit": "rotation", "stack": "stk-useast2-oecalc-eks-rotation-dev", "template": "aws/templates/rotation.yaml", "sam": true},
       {"unit": "identity", "stack": "stk-useast2-oecalc-eks-identity-dev", "template": "aws/templates/identity.yaml", "sam": false},
       {"unit": "storage", "stack": "stk-useast2-oecalc-eks-storage-dev", "template": "aws/templates/storage.yaml", "sam": false},
+      {"unit": "proxytarget", "stack": "stk-useast2-oecalc-eks-proxytarget-dev", "template": "aws/templates/proxytarget.yaml", "sam": false},
       {"unit": "alarms", "stack": "stk-useast2-oecalc-eks-alarms-dev", "template": "aws/templates/alarms.yaml", "sam": false}
     ],
     "prod": [
@@ -21,6 +22,7 @@
       {"unit": "rotation", "stack": "stk-useast2-oecalc-eks-rotation-prod", "template": "aws/templates/rotation.yaml", "sam": true},
       {"unit": "identity", "stack": "stk-useast2-oecalc-eks-identity-prod", "template": "aws/templates/identity.yaml", "sam": false},
       {"unit": "storage", "stack": "stk-useast2-oecalc-eks-storage-prod", "template": "aws/templates/storage.yaml", "sam": false},
+      {"unit": "proxytarget", "stack": "stk-useast2-oecalc-eks-proxytarget-prod", "template": "aws/templates/proxytarget.yaml", "sam": false},
       {"unit": "alarms", "stack": "stk-useast2-oecalc-eks-alarms-prod", "template": "aws/templates/alarms.yaml", "sam": false}
     ]
   }

@@ -607,6 +607,14 @@
    "logicalId": "*",
    "status": "intended",
    "reason": "Whole stack moves to the platform repository (spec 003 move inventory (M2.1), row of templates/scheduler.yaml); this repository no longer owns it."
+  },
+  {
+   "kind": "relocated",
+   "env": "*",
+   "unit": "database",
+   "logicalId": "ProxyTargetGroup",
+   "status": "intended",
+   "reason": "Moved to the proxytarget unit, deployed after the first release: CloudFormation waits for an available target and the proxy user is created by the migrate job. Nothing is deployed yet, so there is no replacement."
   }
  ]
 }

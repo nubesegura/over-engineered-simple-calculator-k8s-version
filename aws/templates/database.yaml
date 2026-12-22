@@ -3,8 +3,8 @@ Description: >-
   Database stack of the EKS backend: DB subnet group, parameter group (TLS forced), PostgreSQL 17 instance
   with the master secret managed by RDS (Single-AZ in dev, Multi-AZ in prod), the application secret
   (generated password, no host), and the RDS Proxy (TLS required, application secret registered) with its
-  role and target group. The rotation schedules and the rotation function are in the rotation stack. The security groups are in the
-  network stack of this repository; the VPC subnets come from the platform contract.
+  role (the instance is registered in the proxy by the proxytarget stack). The rotation schedules and the
+  rotation function are in the rotation stack. The security groups are in the network stack of this repository; the VPC subnets come from the platform contract.
 
 Parameters:
   EnvType:
@@ -420,18 +420,6 @@ Resources:
         - !Select [1, !Ref PrivateSubnetIds]
       VpcSecurityGroupIds:
         - !Ref ProxySecurityGroupId
-
-  ProxyTargetGroup:
-    Type: AWS::RDS::DBProxyTargetGroup
-    Properties:
-      DBProxyName: !Ref Proxy
-      TargetGroupName: default
-      DBInstanceIdentifiers:
-        - !If [IsProd, !Ref DbInstanceProd, !Ref DbInstanceDev]
-      ConnectionPoolConfigurationInfo:
-        MaxConnectionsPercent: 90
-        MaxIdleConnectionsPercent: 50
-        ConnectionBorrowTimeout: 120
 
   # ---------------------------------------------------------
   # Values read by the other stacks of this repository (SSM parameter names in aws/parameters/<env>.json).

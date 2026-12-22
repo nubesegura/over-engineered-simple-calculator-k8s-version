@@ -76,7 +76,11 @@ def test_aws_access_is_oidc_only_and_the_account_is_checked_and_masked(name: str
     body = text(name)
     assert "role-to-assume: ${{ secrets.ROLE_ARN }}" in body
     assert "mask-aws-account-id: true" in body
-    assert body.count("Verify target AWS account") == body.count("configure-aws-credentials@")
+    assert body.count("Verify target AWS account") == body.count("- name: Configure AWS Credentials")
+    # a renewal repeats the verified step of its job, so it needs no second account check
+    for job in load(name)["jobs"].values():
+        aws = [s for s in job.get("steps", []) if "configure-aws-credentials@" in s.get("uses", "")]
+        assert all((s["uses"], s["with"]) == (aws[0]["uses"], aws[0]["with"]) for s in aws)
     assert "::add-mask::$ACTUAL_ACCOUNT" in body
 
 
@@ -137,6 +141,17 @@ def test_the_chart_values_are_published_after_the_stacks_and_before_the_image_an
     assert "COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}" in body
 
 
+def test_credentials_are_renewed_before_the_long_steps_of_both_jobs() -> None:
+    jobs = load("deploy.yml")["jobs"]
+    deploy, status = jobs["deploy"], jobs["status-calculator"]
+    assert step_index(deploy, "Publish the chart values") < step_index(deploy, "Renew AWS")
+    assert step_index(deploy, "Renew AWS") < step_index(deploy, "Log in to the image registry")
+    assert step_index(status, "backend_registry.py publish") < step_index(status, "Renew AWS")
+    assert step_index(status, "Renew AWS") < step_index(status, '--only "$PROXY_UNIT"')
+    assert step_index(status, '--only "$PROXY_UNIT"') < step_index(status, '--only "$LAST_UNIT"')
+    assert status["timeout-minutes"] == 90
+
+
 def test_the_image_is_pushed_by_digest_with_an_immutable_tag_and_pulls_nothing_from_the_platform() -> None:
     job = load("deploy.yml")["jobs"]["deploy"]
     build = steps(job)[step_index(job, "Build and push")]["run"]
@@ -154,7 +169,7 @@ def test_the_lane_orders_deploy_record_registration_then_alarms() -> None:
     status = jobs["status-calculator"]
     registry = step_index(status, "backend_registry.py publish")
     discover = step_index(status, "discover_targets.py")
-    alarms = step_index(status, "--only")
+    alarms = step_index(status, '--only "$LAST_UNIT"')
     assert registry < discover < alarms
     assert alarms == len(steps(status)) - 2  # only the summary follows the alarms stack
 
@@ -184,7 +199,13 @@ def test_the_dry_run_executes_nothing_after_the_stack_checks() -> None:
     for name in ("record-release", "status-calculator"):
         assert jobs[name]["if"] == "${{ !inputs.dry_run }}"
     deploy = jobs["deploy"]
-    for fragment in ("Deploy the stacks", "Publish the chart values", "Build and push", "Log in to the image registry"):
+    for fragment in (
+        "Deploy the stacks",
+        "Publish the chart values",
+        "Build and push",
+        "Log in to the image registry",
+        "Renew AWS",
+    ):
         assert steps(deploy)[step_index(deploy, fragment)]["if"] == "${{ !inputs.dry_run }}"
     dry = steps(deploy)[step_index(deploy, "Dry run")]
     assert "inputs.environment == 'prod'" in dry["if"] and "--dry-run" in dry["run"]
@@ -199,7 +220,11 @@ def test_the_alarm_stack_is_the_last_unit_and_is_not_part_of_the_first_deploymen
         e["unit"]
         for e in json.loads((REPO / "aws" / "templates" / "stacks.json").read_text("utf-8"))["environments"]["dev"]
     ]
-    assert units[-1] == body["env"]["LAST_UNIT"] and units[units.index(body["env"]["THROUGH_UNIT"]) + 1] == "alarms"
+    assert units[-1] == body["env"]["LAST_UNIT"]
+    assert units[units.index(body["env"]["THROUGH_UNIT"]) + 1 :] == [
+        body["env"]["PROXY_UNIT"],
+        body["env"]["LAST_UNIT"],
+    ]
 
 
 # --------------------------------------------------------------------------- destroy
@@ -333,13 +358,30 @@ def test_the_wait_for_the_load_balancer_is_an_input_checked_before_use() -> None
 
 
 # --------------------------------------------------------------------------- secrets come from the job environment
-def test_callers_pass_no_secrets_and_deploy_declares_none() -> None:
-    assert "secrets:" not in text("deploy-dev.yml") + text("deploy-prod.yml")
-    assert "inherit" not in "".join(text(name) for name in ALL)
-    assert "secrets" not in triggers(load("deploy.yml"))["workflow_call"]
-    for name in ("deploy-dev.yml", "deploy-prod.yml"):
-        for job in load(name)["jobs"].values():
-            assert "secrets" not in job, name
+def test_every_caller_passes_exactly_the_secrets_deploy_declares() -> None:
+    declared = triggers(load("deploy.yml"))["workflow_call"]["secrets"]
+    callers = [
+        (name, job_name, job)
+        for name in ALL
+        for job_name, job in load(name)["jobs"].items()
+        if job.get("uses") == "./.github/workflows/deploy.yml"
+    ]
+    assert {(name, job_name) for name, job_name, _ in callers} == {
+        ("deploy-dev.yml", "deploy"),
+        ("deploy-prod.yml", "plan"),
+        ("deploy-prod.yml", "apply"),
+    }
+    for name, job_name, job in callers:
+        assert job["secrets"] == {secret: f"${{{{ secrets.{secret} }}}}" for secret in declared}, (name, job_name)
+    # A dry run has no recording job, so it must not require the key of the GitHub App.
+    assert declared["GITOPS_APP_PRIVATE_KEY"]["required"] is False
+
+
+def test_every_secret_deploy_reads_is_declared_and_none_is_inherited() -> None:
+    declared = set(triggers(load("deploy.yml"))["workflow_call"]["secrets"])
+    assert set(re.findall(r"secrets\.([A-Za-z0-9_]+)", str(load("deploy.yml")["jobs"]))) == declared
+    for name in ALL:
+        assert all(job.get("secrets") != "inherit" for job in load(name)["jobs"].values()), name
 
 
 @pytest.mark.parametrize("name", ["deploy.yml", "destroy.yml"])

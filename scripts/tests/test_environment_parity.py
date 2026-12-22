@@ -69,6 +69,14 @@ def test_the_units_run_in_the_design_order_with_the_alarms_last_in_both_environm
     data = json.loads((TEMPLATES / "stacks.json").read_text(encoding="utf-8"))
     for env, entries in data["environments"].items():
         units = [e["unit"] for e in entries]
-        assert units == ["security", "network", "registry", "database", "rotation", "identity", "storage", "alarms"], (
-            env
-        )
+        assert units == [
+            "security",
+            "network",
+            "registry",
+            "database",
+            "rotation",
+            "identity",
+            "storage",
+            "proxytarget",
+            "alarms",
+        ], env

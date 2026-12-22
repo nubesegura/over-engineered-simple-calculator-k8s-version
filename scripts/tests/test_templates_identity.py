@@ -201,7 +201,7 @@ def test_the_identity_unit_has_no_role_without_a_workload_and_no_user_or_group()
 
 
 @pytest.mark.parametrize(
-    "unit", ["security", "network", "registry", "database", "rotation", "identity", "storage", "alarms"]
+    "unit", ["security", "network", "registry", "database", "rotation", "identity", "storage", "proxytarget", "alarms"]
 )
 def test_the_node_role_carries_no_application_permission(unit: str) -> None:
     """The node role belongs to the platform; this repository only names it as the principal that pulls images."""

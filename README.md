@@ -3,7 +3,8 @@
 A deliberately over-engineered calculator backend on Amazon EKS, the Kubernetes sibling of the `sls` and `ecs`
 versions. It is the first application of the shared platform cluster (`nubesegura-aws-eks-platform`): the platform
 owns the network, the cluster, the add-ons and the Argo CD capability; this repository owns the application
-(context `oecalc`): database, proxy, rotation, registry, storage, identities, alarms and the Helm chart.
+(context `oecalc`): database, proxy, rotation, registry, storage, identities, alarms and the Helm chart. The proxy target is its own
+stack (`proxytarget`), deployed after the load balancer exists.
 
 Status: the application files, scripts, workflows and tests are moved here (milestone M4); this file is completed by
 the closing stage.

@@ -153,7 +153,26 @@ def test_proxy_requires_tls_and_registers_the_application_secret(database: dict[
     assert auth["SecretArn"] == {"Fn::If": ["IsProd", {"Ref": "AppSecretProd"}, {"Ref": "AppSecret"}]}
     assert auth["IAMAuth"] == "DISABLED"
     assert auth["AuthScheme"] == "SECRETS"
-    assert database["Resources"]["ProxyTargetGroup"]["Properties"]["TargetGroupName"] == "default"
+
+
+def test_no_unit_deployed_before_the_release_registers_a_proxy_target() -> None:
+    """CloudFormation waits for an available target, and the proxy user exists only after the first Argo CD sync."""
+    stacks = json.loads((TEMPLATES / "stacks.json").read_text(encoding="utf-8"))["environments"]
+    for env, entries in stacks.items():
+        units = [e["unit"] for e in entries]
+        registering = [
+            unit
+            for unit in units
+            if "AWS::RDS::DBProxyTargetGroup" in {r["Type"] for r in load_cfn(f"{unit}.yaml")["Resources"].values()}
+        ]
+        assert registering == ["proxytarget"], env
+        assert units.index("storage") < units.index("proxytarget") < units.index("alarms"), env
+    group = load_cfn("proxytarget.yaml")["Resources"]["ProxyTargetGroup"]["Properties"]
+    database = load_cfn("database.yaml")["Resources"]
+    assert group["TargetGroupName"] == "default"
+    assert group["DBProxyName"] == database["Proxy"]["Properties"]["DBProxyName"]
+    for instance in ("DbInstanceDev", "DbInstanceProd"):
+        assert group["DBInstanceIdentifiers"] == [database[instance]["Properties"]["DBInstanceIdentifier"]]
 
 
 def test_proxy_role_is_scoped_to_the_application_secret(database: dict[str, Any]) -> None:

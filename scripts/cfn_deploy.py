@@ -13,7 +13,7 @@ Commands:
                                                         read the platform contract, build and package SAM stacks,
                                                         create, check and execute change sets, print outputs and
                                                         summary; --through stops the list after that unit; --only
-                                                        deploys that unit alone (the alarms stack, after the
+                                                        deploys that unit alone (proxytarget and alarms, after the
                                                         load balancer exists); --dry-run creates and checks the
                                                         change sets but never executes them (the entry gate of
                                                         prod); the change sets are deleted afterwards

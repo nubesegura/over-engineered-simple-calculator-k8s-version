@@ -23,3 +23,10 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       environment: dev
+    # Explicit secrets (no `secrets: inherit`): the called job sets `environment:`, so GitHub resolves these
+    # names from that environment's secrets; the repository secrets (scan tokens) never reach it.
+    secrets:
+      ROLE_ARN: ${{ secrets.ROLE_ARN }}
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+      GITOPS_APP_PRIVATE_KEY: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
