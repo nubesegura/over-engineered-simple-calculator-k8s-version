@@ -13,6 +13,8 @@ from conftest import REPO
 
 ENV = {"COGNITO_USER_POOL_ID": "us-east-2_AbCdEfGhI", "COGNITO_APP_CLIENT_ID": "a1b2c3d4e5f6g7h8i9j0k1l2"}
 FRONTEND = "sg-0123456789abcdef0"
+# Real shape of the secret that RDS manages (same value as the tests of the platform repository)
+MASTER_ARN = "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d-AbC123"
 CHART = {"namespace": {"name": "calculator"}, "ingress": {"className": "alb-calculator"}}
 
 OUTPUTS = {
@@ -20,7 +22,7 @@ OUTPUTS = {
     "security": {"AlertsTopicArn": "arn:aws:sns:us-east-2:123456789012:sns-useast2-oecalc-eks-alerts-dev"},
     "database": {
         "AppSecretArn": "arn:aws:secretsmanager:us-east-2:123456789012:secret:oecalc-app-AbCdEf",
-        "MasterSecretArn": "arn:aws:secretsmanager:us-east-2:123456789012:secret:oecalc-master-AbCdEf",
+        "MasterSecretArn": MASTER_ARN,
         "CursorSecretArn": "arn:aws:secretsmanager:us-east-2:123456789012:secret:oecalc-cursor-AbCdEf",
         "ProxyEndpoint": "proxy.proxy-abc.us-east-2.rds.amazonaws.com",
         "EndpointAddress": "db.abc.us-east-2.rds.amazonaws.com",
@@ -93,6 +95,25 @@ def test_values_come_from_the_stacks_the_parameter_file_and_the_environment() ->
     assert "ingress.accessLogs.bucket" not in values  # the platform class owns the access logs
     assert values["app.allowedOrigin"] == "https://app.example.invalid"
     assert values["auth.userPoolId"] == ENV["COGNITO_USER_POOL_ID"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        MASTER_ARN.replace("rds!db-", "rds!cluster-"),  # another service prefix
+        MASTER_ARN.replace("rds!db-", "events!connection/"),  # another service
+        MASTER_ARN.replace("us-east-2", "us-west-2"),  # another Region
+        MASTER_ARN.replace("-1e2f3a4b5c6d", ""),  # not a uuid
+        MASTER_ARN.removesuffix("-AbC123"),  # no suffix
+        "arn:aws:secretsmanager:us-east-2:123456789012:secret:oecalc-master-AbCdEf",  # the name we had invented
+    ],
+)
+def test_the_master_secret_must_be_the_one_that_rds_manages(bad: str) -> None:
+    outputs = {u: dict(o) for u, o in OUTPUTS.items()}
+    assert collect()["app.masterSecretArn"] == MASTER_ARN
+    outputs["database"]["MasterSecretArn"] = bad
+    with pytest.raises(gv.ValuesError, match="app.masterSecretArn"):
+        collect(FakeSource(outputs, PARAMETERS))
 
 
 def test_the_web_acl_is_read_only_when_the_parameter_file_names_it() -> None:

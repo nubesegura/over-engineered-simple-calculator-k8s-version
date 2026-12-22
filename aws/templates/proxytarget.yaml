@@ -1,0 +1,33 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Proxy target stack of the EKS backend: registers the database instance in the default target group of the RDS
+  Proxy. It is deployed alone, after the load balancer of the application exists: CloudFormation waits until the
+  target is available, which needs the application database user that the migrate job creates (PreSync hook of the
+  first Argo CD sync, before the Ingress). The proxy and the instance are in the database stack.
+
+Parameters:
+  EnvType:
+    Type: String
+    AllowedValues: [dev, prod]
+  Context:
+    Type: String
+    Default: oecalc
+    AllowedPattern: "^[a-z0-9]+$"
+  RegionCode:
+    Type: String
+    AllowedPattern: "^[a-z0-9]+$"
+
+# The five mandatory tags travel as stack tags; the target group itself takes no tags.
+Resources:
+  # The names are the ones of the database stack, built the same way as in alarms.yaml.
+  ProxyTargetGroup:
+    Type: AWS::RDS::DBProxyTargetGroup
+    Properties:
+      DBProxyName: !Sub "rdsp-${RegionCode}-${Context}-eks-${EnvType}"
+      TargetGroupName: default
+      DBInstanceIdentifiers:
+        - !Sub "rds-${RegionCode}-${Context}-eks-${EnvType}"
+      ConnectionPoolConfigurationInfo:
+        MaxConnectionsPercent: 90
+        MaxIdleConnectionsPercent: 50
+        ConnectionBorrowTimeout: 120

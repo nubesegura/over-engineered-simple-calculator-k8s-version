@@ -125,13 +125,17 @@ def patterns(context: str, region: str = DEFAULT_REGION) -> dict[str, re.Pattern
     zone = re.escape(region)
     compact = re.escape(region.replace("-", ""))
     secret = rf"^arn:aws:secretsmanager:{zone}:[0-9]{{12}}:secret:[A-Za-z0-9/_+@.-]*{name}[A-Za-z0-9/_+@.-]*$"
+    # Master secret that RDS manages (ManageMasterUserPassword): AWS names it rds!db-<uuid>, so the pattern cannot
+    # name the application; the migrate role may only read the ARN that the database stack published
+    uuid = "-".join(f"[0-9a-f]{{{size}}}" for size in (8, 4, 4, 4, 12))
+    master = rf"^arn:aws:secretsmanager:{zone}:[0-9]{{12}}:secret:rds!db-{uuid}-[A-Za-z0-9]{{6}}$"
     host = r"^[a-z0-9.-]+\.rds\.amazonaws\.com$"
     bucket = rf"^bckt-{compact}-{name}-[a-z0-9-]{{1,40}}$"
     text = {
         "image.repository": rf"^[0-9]{{12}}\.dkr\.ecr\.{zone}\.amazonaws\.com/ecr-{compact}-{name}-[a-z0-9-]{{1,60}}$",
         "app.alertsTopicArn": rf"^arn:aws:sns:{zone}:[0-9]{{12}}:[a-z0-9-]+-{name}-[a-z0-9-]+$",
         "app.appSecretArn": secret,
-        "app.masterSecretArn": secret,
+        "app.masterSecretArn": master,
         "cursor.secretArn": secret,
         "app.dbHost": host,
         "app.dbInstanceHost": host,

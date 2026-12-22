@@ -28,7 +28,9 @@ DEPLOY_VALUES: dict[str, str] = {
     "app.alertsTopicArn": "arn:aws:sns:us-east-2:123456789012:example-alerts",
     "app.appSecretArn": "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-app",
     "cursor.secretArn": "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-cursor",
-    "app.masterSecretArn": "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-master",
+    "app.masterSecretArn": (
+        "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d-AbC123"
+    ),
     "app.dbHost": "proxy.example.invalid",
     "app.dbInstanceHost": "instance.example.invalid",
     "ingress.certificateArn": "arn:aws:acm:us-east-2:123456789012:certificate/example",

@@ -8,15 +8,15 @@ name: Deploy
 # /oecalc/<env>/gitops-values/ (frontend and backend load balancer groups of the platform among them) -> image build
 # and push by digest -> job record-release (apps/calculator/release.yaml of the configuration repository, GitHub App
 # token) -> job status-calculator (wait for the load balancer that Argo CD of the platform creates, publish the API
-# backend registration, deploy the alarms stack last).
+# backend registration, deploy the proxytarget stack, deploy the alarms stack last).
 # The platform (cluster, network, Argo CD, controller) is deployed by its own repository; nothing here names a platform
 # resource except through the contract parameters /platform/<env>/... (scripts/contract_check.py). AWS access is
 # GitHub OIDC only. Nothing runs helm or kubectl: Argo CD deploys.
 # Variables of the GitHub environment (names only): AWS_REGION, COGNITO_USER_POOL_ID,
 # COGNITO_APP_CLIENT_ID, GITOPS_APP_ID, CONFIG_REPOSITORY. Secrets: ROLE_ARN, AWS_ACCOUNT_ID, SUPPORT_EMAIL,
 # GITOPS_APP_PRIVATE_KEY (the last one only for the recording job).
-# The secrets are read here from the GitHub environment of each job (environment: set from the input), so the callers
-# pass none.
+# The callers pass the secrets one by one (declared under workflow_call.secrets, never `secrets: inherit`); each job
+# sets `environment:` from the input, so GitHub resolves those names from that environment's secrets.
 on:
   workflow_call:
     inputs:
@@ -34,6 +34,19 @@ on:
         type: number
         required: false
         default: 30
+    secrets:
+      ROLE_ARN:
+        description: AWS role assumed through OIDC
+        required: true
+      AWS_ACCOUNT_ID:
+        description: Expected AWS account ID
+        required: true
+      SUPPORT_EMAIL:
+        description: Address subscribed to the alerts topic
+        required: true
+      GITOPS_APP_PRIVATE_KEY:
+        description: Key of the GitHub App that records the release; only the recording job needs it, not a dry run
+        required: false
 
 permissions:
   id-token: write # Required for requesting the JWT for AWS OIDC
@@ -43,6 +56,7 @@ env:
   PYTHON_VERSION: "3.14"
   SAM_CLI_VERSION: "1.158.0"
   THROUGH_UNIT: storage # last stack deployed before the image and the release (--through)
+  PROXY_UNIT: proxytarget # deployed alone (--only) after the load balancer exists, before the alarms
   LAST_UNIT: alarms # last stack of aws/templates/stacks.json; deployed alone after the load balancer exists (--only)
 
 jobs:
@@ -214,6 +228,17 @@ jobs:
           export TAG_TEAM_OWNER TAG_PROJECT_NAME TAG_APP_NAME TAG_REPO_NAME
           python scripts/gitops_values.py publish --env "$ENVIRONMENT"
 
+      # A session lasts one hour (role maximum): renewed here so the arm64
+      # build and push do not run on the one of the stacks.
+      - name: Renew AWS credentials
+        if: ${{ !inputs.dry_run }}
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-deploy-${{ inputs.environment }}-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
       # The image is built as in the CI image job (linux/arm64 under QEMU) and pushed to the ECR repository of this
       # repository's registry stack with an immutable tag. The base image comes from a public registry by digest; the
       # build pulls nothing from the platform. Only the repository name and the digest are printed.
@@ -354,7 +379,8 @@ jobs:
     needs: record-release
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
-    timeout-minutes: 60
+    # Load balancer wait (up to 45), proxy target (up to 20), target discovery (5) and two stacks
+    timeout-minutes: 90
     env:
       ENVIRONMENT: ${{ inputs.environment }}
     steps:
@@ -415,6 +441,26 @@ jobs:
           python scripts/backend_registry.py publish --env "$ENVIRONMENT" --context "$context" \
             --repo-name "$TAG_REPO_NAME" --timeout "$wait_seconds"
 
+      - name: Install the stack tooling
+        run: python -m pip install --disable-pip-version-check "aws-sam-cli==${SAM_CLI_VERSION}"
+
+      # A session lasts one hour (role maximum): the wait for the load balancer can use most of it, and the
+      # proxy target below can take 20 minutes more.
+      - name: Renew AWS credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-status-${{ inputs.environment }}-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      # Only now: the Ingress exists after the PreSync migrate hook succeeded, so the application database user
+      # exists and the proxy target can become available (CloudFormation waits up to 20 minutes for it).
+      - name: Deploy the proxy target stack
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+        run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --only "$PROXY_UNIT"
+
       - name: Discover the alarm dimensions
         run: |
           set -euo pipefail
@@ -424,9 +470,6 @@ jobs:
             --query Parameter.Value --output text)
           python scripts/discover_targets.py --repo-name "$repo_name" --namespace "$namespace" --wait-seconds 300 \
             --github-env "$GITHUB_ENV"
-
-      - name: Install the stack tooling
-        run: python -m pip install --disable-pip-version-check "aws-sam-cli==${SAM_CLI_VERSION}"
 
       - name: Deploy the alarms stack
         env:

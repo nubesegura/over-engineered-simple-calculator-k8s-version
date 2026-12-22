@@ -66,7 +66,7 @@ def test_production_controls_are_on_and_dev_is_cheap() -> None:
 
 def test_stacks_list_has_the_agreed_order_and_names() -> None:
     stacks = json.loads((REPO / "aws" / "templates" / "stacks.json").read_text(encoding="utf-8"))
-    order = ["security", "network", "registry", "database", "rotation", "identity", "storage", "alarms"]
+    order = ["security", "network", "registry", "database", "rotation", "identity", "storage", "proxytarget", "alarms"]
     for env, entries in stacks["environments"].items():
         assert [e["unit"] for e in entries] == order
         for entry in entries:
