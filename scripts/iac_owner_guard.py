@@ -25,12 +25,12 @@ Subcommands:
         3  both
         4  ownership could not be determined (nothing is printed on stdout; fail closed)
 
-This repository is deployed with CloudFormation (SAM) only. The Terraform side is checked only when
-aws/templates/stacks.json defines terraformStateBucketPattern and terraformStateKeyPattern; without them no
-Terraform state is looked for and the owner can only be cloudformation or none.
+Terraform is a second deploy path of dev only. Its state is looked for only in the environments that
+aws/templates/stacks.json lists under terraformState (the SSM parameter with the state bucket name and the key
+pattern); in the others the owner can only be cloudformation or none, with the same calls as without Terraform.
 
-Read-only: it calls the AWS CLI (sts get-caller-identity, cloudformation describe-stacks,
-s3api head-object and get-object). Standard library only.
+Read-only: it calls the AWS CLI (cloudformation describe-stacks, ssm get-parameter, s3api head-object and
+get-object). Standard library only.
 
 Usage:
 
@@ -97,7 +97,7 @@ def run_aws(args: list[str], region: str, profile: str | None) -> CliResult:
 class Config:
     region: str
     repository: str
-    bucket_pattern: str | None
+    bucket_parameter: str | None
     key_pattern: str | None
     stacks: list[str]
     units: list[str]
@@ -107,15 +107,16 @@ def load_config(stacks_file: Path, env: str) -> Config:
     try:
         data = json.loads(stacks_file.read_text(encoding="utf-8"))
         entries = data["environments"][env]
+        state = data.get("terraformState", {}).get(env)
         return Config(
             region=data["region"],
             repository=data["repository"],
-            bucket_pattern=data.get("terraformStateBucketPattern"),
-            key_pattern=data.get("terraformStateKeyPattern"),
+            bucket_parameter=None if state is None else state["bucketParameter"],
+            key_pattern=None if state is None else state["keyPattern"],
             stacks=[entry["stack"] for entry in entries],
             units=[entry["unit"] for entry in entries],
         )
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise GuardError(f"cannot read {stacks_file.name}: {exc}") from exc
 
 
@@ -150,12 +151,26 @@ def cloudformation_stacks_present(config: Config, profile: str | None) -> list[t
     return present
 
 
-def _account_id(config: Config, profile: str | None) -> str:
-    result = run_aws(["sts", "get-caller-identity", "--query", "Account", "--output", "text"], config.region, profile)
-    account = result.stdout.strip()
-    if result.returncode != 0 or not (account.isdigit() and len(account) == 12):
-        raise GuardError("cannot read the caller account (sts get-caller-identity)")
-    return account
+def _state_bucket(config: Config, profile: str | None) -> str:
+    """The name published by the account baseline; never built from a pattern."""
+    result = run_aws(
+        [
+            "ssm",
+            "get-parameter",
+            "--name",
+            str(config.bucket_parameter),
+            "--query",
+            "Parameter.Value",
+            "--output",
+            "text",
+        ],
+        config.region,
+        profile,
+    )
+    bucket = result.stdout.strip()
+    if result.returncode != 0 or bucket in ("", "None"):
+        raise GuardError(f"cannot read the state bucket name (SSM parameter {config.bucket_parameter})")
+    return bucket
 
 
 def _count_managed(state_text: str) -> int:
@@ -172,10 +187,9 @@ def _count_managed(state_text: str) -> int:
 
 def terraform_units_with_resources(config: Config, env: str, profile: str | None) -> list[tuple[str, int]]:
     """Return (unit, managed resource count) of every unit whose state holds resources."""
-    if not config.bucket_pattern or not config.key_pattern:
+    if not config.bucket_parameter or not config.key_pattern:
         return []
-    account = _account_id(config, profile)
-    bucket = config.bucket_pattern.format(region_code=config.region.replace("-", ""), env=env, account_id=account)
+    bucket = _state_bucket(config, profile)
     owned: list[tuple[str, int]] = []
     with tempfile.TemporaryDirectory() as scratch:
         for unit in config.units:

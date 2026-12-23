@@ -21,6 +21,11 @@ def text(name: str) -> str:
     return (WORKFLOWS / name).read_text(encoding="utf-8")
 
 
+def ci_text() -> str:
+    """ci.yml and the script that holds the commands of its jobs."""
+    return text("ci.yml") + (REPO / "scripts" / "ci_local.sh").read_text(encoding="utf-8")
+
+
 def load(name: str) -> dict[str, Any]:
     data: dict[str, Any] = yaml.safe_load(text(name))
     return data
@@ -55,7 +60,11 @@ def run_text(workflow: dict[str, Any]) -> str:
 def test_every_action_is_pinned_by_commit_and_no_account_number_is_written(name: str) -> None:
     for job in load(name)["jobs"].values():
         for step in steps(job):
-            if "uses" in step:
+            if "uses" in step and step["uses"].startswith("./"):
+                action = (REPO / step["uses"].removeprefix("./") / "action.yml").read_text(encoding="utf-8")
+                inner = re.findall(r"^\s*(?:- )?uses: (\S+)", action, re.MULTILINE)
+                assert all(SHA_PINNED.match(used) for used in inner), (name, step["uses"])
+            elif "uses" in step:
                 assert SHA_PINNED.match(step["uses"]), (name, step["uses"])
         if "uses" in job and job["uses"].startswith("./"):
             assert (REPO / job["uses"].removeprefix("./")).is_file()
@@ -128,7 +137,8 @@ def test_support_email_reaches_the_script_by_name_only() -> None:
     body = text("deploy.yml")
     assert "SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}" in body
     assert "ELB_LOG_DELIVERY_ACCOUNT_ID" not in body
-    assert body.count("SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}") == body.count("cfn_deploy.py deploy")
+    # plus the two Terraform steps that plan the unit security
+    assert body.count("SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}") == body.count("cfn_deploy.py deploy") + 5
 
 
 def test_the_chart_values_are_published_after_the_stacks_and_before_the_image_and_the_release() -> None:
@@ -200,13 +210,14 @@ def test_the_dry_run_executes_nothing_after_the_stack_checks() -> None:
         assert jobs[name]["if"] == "${{ !inputs.dry_run }}"
     deploy = jobs["deploy"]
     for fragment in (
-        "Deploy the stacks",
         "Publish the chart values",
         "Build and push",
         "Log in to the image registry",
         "Renew AWS",
     ):
         assert steps(deploy)[step_index(deploy, fragment)]["if"] == "${{ !inputs.dry_run }}"
+    stacks = steps(deploy)[step_index(deploy, "Deploy the stacks")]
+    assert stacks["if"] == "${{ env.IAC_TOOL == 'cloudformation' && !inputs.dry_run }}"
     dry = steps(deploy)[step_index(deploy, "Dry run")]
     assert "inputs.environment == 'prod'" in dry["if"] and "--dry-run" in dry["run"]
 
@@ -274,7 +285,7 @@ def test_destroy_never_touches_the_platform_or_the_configuration_repository_exce
 
 # --------------------------------------------------------------------------- ci
 def test_ci_uses_the_working_sam_config_form_and_no_stale_access_log_value() -> None:
-    body = text("ci.yml")
+    body = ci_text()
     assert "--config-file ../samconfig.toml" in body and "--config-file aws/samconfig.toml" not in body
     assert "ingress.accessLogs" not in body
     assert "ingress.backendSecurityGroupId" in body
@@ -282,13 +293,15 @@ def test_ci_uses_the_working_sam_config_form_and_no_stale_access_log_value() -> 
 
 def test_ci_has_the_application_jobs_and_none_of_the_platform_ones() -> None:
     jobs = load("ci.yml")["jobs"]
-    assert set(jobs) == {"iac", "python-core", "chart", "image"}
-    body = text("ci.yml")
+    assert set(jobs) == {"iac", "python-core", "chart", "image", "terraform"}
+    for name, job in jobs.items():
+        assert steps(job)[-1]["run"].strip() == f"bash scripts/ci_local.sh {name}"
+    body = ci_text()
     assert "gitops-definitions" not in body and "src/scheduler" not in body
 
 
 def test_ci_installs_pinned_helm_with_checksum_and_shellcheck() -> None:
-    body = text("ci.yml")
+    body = ci_text()
     assert (
         "sha256sum -c -" in body
         and "HELM_AMD64_SHA256" in body
@@ -297,7 +310,7 @@ def test_ci_installs_pinned_helm_with_checksum_and_shellcheck() -> None:
 
 
 def test_ci_checks_the_migrations_sql_and_types_the_scripts() -> None:
-    body = text("ci.yml")
+    body = ci_text()
     assert "scripts/check_migrations_sql.py" in body and "mypy --config-file pyproject.toml scripts" in body
     assert "--cov-fail-under=85" in body
 

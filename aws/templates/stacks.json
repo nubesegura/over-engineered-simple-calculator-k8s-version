@@ -1,7 +1,10 @@
 {
-  "description": "CloudFormation stacks of this repository in deploy order (application stacks only; the platform stacks are in nubesegura-aws-eks-platform). Read by scripts/cfn_deploy.py and scripts/iac_owner_guard.py. Destroy runs the same list in reverse order. Values of the platform arrive as SSM parameters of the contract /platform/<env>/..., never as exports.",
+  "description": "CloudFormation stacks of this repository in deploy order (application stacks only; the platform stacks are in nubesegura-aws-eks-platform). Read by scripts/cfn_deploy.py and scripts/iac_owner_guard.py. Destroy runs the same list in reverse order. terraformState lists the environments that have a Terraform path (the same unit names). Values of the platform arrive as SSM parameters of the contract /platform/<env>/..., never as exports.",
   "region": "us-east-2",
   "repository": "over-engineered-simple-calculator-k8s-version",
+  "terraformState": {
+    "dev": {"bucketParameter": "/addons/org/tfstate/bucket-name", "keyPattern": "{repository}/{env}/{unit}/terraform.tfstate"}
+  },
   "environments": {
     "dev": [
       {"unit": "security", "stack": "stk-useast2-oecalc-eks-security-dev", "template": "aws/templates/security.yaml", "sam": false},

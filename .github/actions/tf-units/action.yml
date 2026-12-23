@@ -1,0 +1,95 @@
+name: Terraform units (plan, check, apply)
+description: >-
+  For each unit, in the given order: saved Terragrunt plan, check of the plan JSON (check.jq) and apply of exactly that
+  plan. Never `run --all`. Tool output goes to files that stay on the runner; only action, address and type of each
+  change and the masked error lines reach the public log. Outputs of applied units are left in $RUNNER_TEMP/tf/outputs.
+  Needs AWS credentials, Terraform, Terragrunt and the environment the unit files read.
+
+inputs:
+  units:
+    description: Unit names under aws/terraform/environments/dev, space separated, in the order to run
+    required: true
+  mode:
+    description: >-
+      deploy; review-only (mock outputs for missing dependencies, nothing applied); destroy (saved destroy plans,
+      applied); destroy-plan (nothing applied)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Plan, check and apply
+      shell: bash
+      env:
+        UNITS: ${{ inputs.units }}
+        MODE: ${{ inputs.mode }}
+        CHECK: ${{ github.action_path }}/check.jq
+        ALLOWED: ${{ github.action_path }}/allowed-changes.txt
+        TG_BACKEND_REQUIRE_BOOTSTRAP: "true" # a missing state bucket stops the run; nothing creates it
+      run: |
+        set -euo pipefail
+        umask 077
+        destroy=false
+        plan_flags=()
+        # Placeholder values exist only with these two; a plan made with them is never applied, except a destroy.
+        export TG_ALLOW_MOCKS=false TG_DESTROY=false
+        case "$MODE" in
+          deploy) ;;
+          review-only) export TG_ALLOW_MOCKS=true ;;
+          destroy | destroy-plan) destroy=true; plan_flags=(-destroy); export TG_ALLOW_MOCKS=true TG_DESTROY=true ;;
+          *) echo "::error::Unknown mode"; exit 1 ;;
+        esac
+        work="$RUNNER_TEMP/tf"
+        mkdir -p "$work/outputs"
+        # Ids, UUIDs and bucket names first, so that no later rule cuts them in two.
+        hide='s#\b(vpc|subnet|sg|sgr|eni)-[0-9a-f]{8,}#***#g; s#[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}#***#g; s#\bbckt-[a-z0-9-]+#***#g; s#arn:aws[a-z-]*:[^ "]*#***#g; s#s3://[^ "]*#***#g; s#[0-9]{12}#***#g; s#[^ "]+@[^ "]+#***#g; s#[A-Za-z0-9.-]+\.amazonaws\.com#***#g'
+
+        bucket() { # SSM parameter of the account baseline
+          local value
+          value=$(aws ssm get-parameter --name "$1" --query Parameter.Value --output text 2>/dev/null) || value=""
+          [ -n "$value" ] || { echo "::error::owner action: account baseline (cannot read $1)" >&2; return 1; }
+          printf '%s\n' "$value"
+        }
+        TG_STATE_BUCKET=$(bucket /addons/org/tfstate/bucket-name)
+        TG_ARTIFACT_BUCKET=$(bucket /addons/org/sam-artifacts/bucket-name)
+        echo "::add-mask::$TG_STATE_BUCKET"
+        echo "::add-mask::$TG_ARTIFACT_BUCKET"
+        export TG_STATE_BUCKET TG_ARTIFACT_BUCKET
+
+        tg() { terragrunt --working-dir "aws/terraform/environments/dev/$unit" --non-interactive "$@"; }
+        fail() {
+          grep -E 'Error|ERROR' "$log" | head -n 30 | sed -E "$hide" >&2 || true
+          echo "::error::$1 of the $unit unit failed"
+          exit 1
+        }
+
+        for unit in $UNITS; do
+          plan="$work/$unit.tfplan"
+          log="$work/$unit.log"
+          tg plan -input=false -no-color "${plan_flags[@]}" -out="$plan" > "$log" 2>&1 || fail "the plan"
+          tg show -json "$plan" > "$plan.json" 2> "$log" || fail "the plan rendering"
+          [ -s "$plan.json" ] || fail "the plan rendering"
+          jq -r --arg unit "$unit" --argjson destroy "$destroy" --rawfile allow "$ALLOWED" -f "$CHECK" "$plan.json" \
+            > "$work/$unit.changes" 2> "$log" || fail "the plan check"
+          changes=$(sed -E "$hide" "$work/$unit.changes")
+          printf '%s\n' "$unit ($MODE)" "${changes:-no changes}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -q '^BLOCKED ' "$work/$unit.changes"; then
+            echo "::error::The plan of the $unit unit has a change that is not allowed (BLOCKED lines); nothing of it was applied"
+            exit 1
+          fi
+          # The function package, under the key that the plan holds; after the check, before the apply.
+          if [ "$MODE" = "deploy" ] && [ "$unit" = "rotation" ]; then
+            digest=$(sha256sum "$TG_ROTATION_ZIP")
+            key="over-engineered-simple-calculator-k8s-version/dev/rotation/${digest%% *}.zip"
+            aws s3 cp "$TG_ROTATION_ZIP" "s3://$TG_ARTIFACT_BUCKET/$key" --only-show-errors > "$log" 2>&1 ||
+              fail "the package upload"
+          fi
+          # A deployment applies the saved plan; a destroy only a unit that has something to delete.
+          if [ "$MODE" = "deploy" ] || { [ "$MODE" = "destroy" ] && [ -s "$work/$unit.changes" ]; }; then
+            tg apply -input=false -no-color "$plan" > "$log" 2>&1 || fail "the apply"
+          fi
+          if [ "$MODE" = "deploy" ]; then
+            tg output -json > "$work/outputs/$unit.json" 2> "$log" || fail "the output read"
+          fi
+          rm -f "$plan" "$plan.json"
+        done

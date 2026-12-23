@@ -17,8 +17,12 @@ the other applications have their own checks and are never listed here.
    the naming convention of this project (<context> and eks in the name, -<env> suffix).
 3. Known and expected residues are labelled, not hidden: KMS keys pending deletion and secrets scheduled for deletion.
 
+A secret of a fixed name (app, cursor) that is scheduled for deletion keeps its name reserved, so it counts as left
+over. With --secret-names only those two names are checked (before the first Terraform apply): exit 0 both free, 1 one
+exists or stays scheduled for deletion after 10 minutes, 2 a read failed.
+
 Usage: python post_destroy_check.py --repo-name <repository> --env dev [--profile P] [--region us-east-2]
-       [--context oecalc] [--retries N] [--wait SECONDS]
+       [--context oecalc] [--retries N] [--wait SECONDS] [--secret-names]
 Exit code 0 only when nothing unexpected is left AND every check ran; 1 when something is left; 2 when a read fails;
 3 (INCOMPLETE) when a check was skipped for a missing permission, because a skipped check is not proof that nothing is
 left. Only list, describe and get calls are made, and every printed line passes scripts/redaction.py.
@@ -38,6 +42,8 @@ from redaction import redact
 
 Row = tuple[str, str]
 RESIDUE_KMS_STATE = "PendingDeletion"
+RESERVED_SECRETS = ("eks-app", "eks-cursor")  # created again with the same name by the next deployment
+NAME_ATTEMPTS, NAME_WAIT_SECONDS = 20, 30  # deletion without recovery is asynchronous: up to 10 minutes
 
 
 def aws(args: list[str], profile: str | None, region: str) -> dict[str, Any]:
@@ -174,6 +180,34 @@ def is_project_name(name: str, context: str, suffix: str) -> bool:
     return context in name and "eks" in name and (name.endswith(suffix) or f"{suffix}/" in name)
 
 
+def reserved_secret_names(a: argparse.Namespace) -> list[str]:
+    region_code = a.region.replace("-", "")
+    return [f"sm-{region_code}-{a.context}-{descriptor}-{a.env}" for descriptor in RESERVED_SECRETS]
+
+
+def check_secret_names(a: argparse.Namespace) -> int:
+    """Before the first Terraform apply: both names free. Nothing is restored, deleted or imported."""
+    for name in reserved_secret_names(a):
+        for attempt in range(1, NAME_ATTEMPTS + 1):
+            try:
+                found = aws(["secretsmanager", "describe-secret", "--secret-id", name], a.profile, a.region)
+            except RuntimeError as exc:
+                if "ResourceNotFoundException" in str(exc):
+                    show(f"Secret name free: {name}")
+                    break
+                show(f"cannot complete the check: {exc}")
+                return 2
+            deleted = found.get("DeletedDate")
+            if not deleted:
+                show(f"::error::The secret {name} already exists with no owner: it is a leftover")
+                return 1
+            if attempt == NAME_ATTEMPTS:
+                show(f"::error::The name {name} is still reserved by a secret scheduled for deletion ({deleted})")
+                return 1
+            time.sleep(NAME_WAIT_SECONDS)
+    return 0
+
+
 def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], list[str]]:
     suffix = f"-{a.env}"
     left: list[Row] = []  # unexpected
@@ -240,7 +274,8 @@ def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], lis
             tags = {t["Key"]: t["Value"] for t in s.get("Tags", [])}
             if is_project_name(s["Name"], a.context, suffix) and tags.get("repo-name", a.repo_name) == a.repo_name:
                 label = s["Name"] + (" (scheduled for deletion)" if s.get("DeletedDate") else "")
-                (expected if s.get("DeletedDate") else left).append(("secret", label))
+                pending = s.get("DeletedDate") and s["Name"] not in reserved_secret_names(a)
+                (expected if pending else left).append(("secret", label))
 
     def log_groups() -> None:
         listed = aws(["logs", "describe-log-groups", "--log-group-name-pattern", a.context], a.profile, a.region)
@@ -320,10 +355,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--context", default="oecalc", help="project context segment of the naming convention")
     ap.add_argument("--retries", type=int, default=1, help="passes while something is left (deletes can lag)")
     ap.add_argument("--wait", type=int, default=60, help="seconds between passes")
+    ap.add_argument("--secret-names", action="store_true", help="only check that the two secret names are free")
     a = ap.parse_args(argv)
     if a.env != "dev":
         print("cannot complete the check: it is for the dev destroy only (the load balancers are found by repo-name)")
         return 2
+    if a.secret_names:
+        return check_secret_names(a)
     try:
         for attempt in range(1, max(a.retries, 1) + 1):
             left, expected, stale, skipped = collect(a)

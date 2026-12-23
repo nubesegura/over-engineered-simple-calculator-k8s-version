@@ -8,7 +8,9 @@ them, checks each one against the pattern of the registration file and hands the
 
 Commands:
 
-    publish --env dev     read the stack outputs and the platform parameters, check every value, write the parameters
+    publish --env dev [--outputs-dir DIR]
+                          read the stack outputs (or, on the Terraform path, the `terragrunt output -json` files of
+                          DIR, one per unit) and the platform parameters, check every value, write the parameters
                           (standard tier, String, the five tags); prints names, never values
     delete  --env dev     remove the parameters (an absent one is not an error); used by the destroy
 
@@ -86,6 +88,19 @@ OUTPUT_KEYS: dict[str, tuple[str, str]] = {
     "app.dbName": ("database", "DbName"),
     "ingest.queueUrl": ("storage", "IngestQueueUrl"),
     "ingest.bucketName": ("storage", "IngestBucketName"),
+}
+# The same chart keys from the units of the Terraform path (design delta of spec 004, section 4)
+TERRAFORM_OUTPUT_KEYS: dict[str, tuple[str, str]] = {
+    "image.repository": ("registry", "repository_url"),
+    "app.alertsTopicArn": ("security", "alerts_topic_arn"),
+    "app.appSecretArn": ("security", "app_secret_arn"),
+    "app.masterSecretArn": ("database", "master_secret_arn"),
+    "cursor.secretArn": ("security", "cursor_secret_arn"),
+    "app.dbHost": ("database", "proxy_endpoint"),
+    "app.dbInstanceHost": ("database", "address"),
+    "app.dbName": ("database", "db_name"),
+    "ingest.queueUrl": ("storage", "ingest_queue_url"),
+    "ingest.bucketName": ("storage", "ingest_bucket_name"),
 }
 PUBLISHED_KEYS: tuple[str, ...] = (
     *OUTPUT_KEYS,
@@ -189,6 +204,7 @@ def collect_values(
     config: Mapping[str, Any],
     environ: Mapping[str, str],
     chart: Mapping[str, Any],
+    keys: Mapping[str, tuple[str, str]] = OUTPUT_KEYS,
 ) -> dict[str, str]:
     """Every chart value of this deployment, each one checked; ValuesError names the first problem."""
     parameters = config["Parameters"]
@@ -199,7 +215,7 @@ def collect_values(
     rules = patterns(context, region)
     check_chart_against_contract(source, env, chart)
     values: dict[str, str] = {}
-    for key, (unit, output) in OUTPUT_KEYS.items():
+    for key, (unit, output) in keys.items():
         found = source.output(unit, output)
         if not found:
             raise ValuesError(f"value {key} is missing (output {output} of the {unit} stack)")
@@ -299,6 +315,22 @@ class AwsSource:
             raise
 
 
+class OutputsSource:
+    """Outputs of the Terraform units from the files that the tf-units action leaves; parameters as usual."""
+
+    def __init__(self, directory: Path, parameters: ValueSource) -> None:
+        self._directory = directory
+        self._parameters = parameters
+
+    def output(self, unit: str, key: str) -> str | None:
+        data = json.loads((self._directory / f"{unit}.json").read_text(encoding="utf-8"))
+        value = data.get(key, {}).get("value")
+        return None if value is None else str(value)
+
+    def parameter(self, name: str) -> str | None:
+        return self._parameters.parameter(name)
+
+
 def _error_code(error: Exception) -> str:
     """The AWS error code of a botocore ClientError (duck typed: no SDK import), else the exception class name."""
     response = getattr(error, "response", None)
@@ -326,7 +358,10 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("publish", "delete"):
-        sub.add_parser(name).add_argument("--env", required=True, choices=ENVIRONMENTS)
+        command = sub.add_parser(name)
+        command.add_argument("--env", required=True, choices=ENVIRONMENTS)
+        if name == "publish":
+            command.add_argument("--outputs-dir", type=Path, help="Terraform path: folder of the unit outputs")
     return parser
 
 
@@ -343,7 +378,10 @@ def main(
         active = clients or make_clients(args.env, env_vars.get("AWS_REGION") or DEFAULT_REGION)
         if args.command == "publish":
             chart = yaml.safe_load(CHART_VALUES.read_text(encoding="utf-8"))
-            values = collect_values(active.source, env=args.env, config=config, environ=env_vars, chart=chart)
+            source, keys = active.source, OUTPUT_KEYS
+            if args.outputs_dir:
+                source, keys = OutputsSource(args.outputs_dir, active.source), TERRAFORM_OUTPUT_KEYS
+            values = collect_values(source, env=args.env, config=config, environ=env_vars, chart=chart, keys=keys)
             tags = dict(zip(TAG_KEYS, (env_vars.get(k, "") for k in TAG_ENVIRONMENT_KEYS), strict=True))
             for name in publish_values(active.ssm, args.env, context, values, tags):
                 print(f"Published {name}")

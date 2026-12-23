@@ -9,6 +9,10 @@ name: Deploy
 # and push by digest -> job record-release (apps/calculator/release.yaml of the configuration repository, GitHub App
 # token) -> job status-calculator (wait for the load balancer that Argo CD of the platform creates, publish the API
 # backend registration, deploy the proxytarget stack, deploy the alarms stack last).
+# IAC_TOOL (GitHub variable) picks the tool: unset or cloudformation (the steps above), or terraform, dev only: the
+# units of aws/terraform/environments/dev through .github/actions/tf-units (saved plan, check, apply of that plan),
+# in the same order around the same image, release and load balancer steps. dry_run is then a review-only plan of
+# every unit, also while CloudFormation owns dev; its plans use placeholders and are never applied.
 # The platform (cluster, network, Argo CD, controller) is deployed by its own repository; nothing here names a platform
 # resource except through the contract parameters /platform/<env>/... (scripts/contract_check.py). AWS access is
 # GitHub OIDC only. Nothing runs helm or kubectl: Argo CD deploys.
@@ -58,6 +62,14 @@ env:
   THROUGH_UNIT: storage # last stack deployed before the image and the release (--through)
   PROXY_UNIT: proxytarget # deployed alone (--only) after the load balancer exists, before the alarms
   LAST_UNIT: alarms # last stack of aws/templates/stacks.json; deployed alone after the load balancer exists (--only)
+  # Terraform path (dev): units in apply order, around the image, the release and the load balancer
+  TF_SECURITY_UNITS: security # then the first values of the two secrets
+  TF_APP_UNITS: network registry database identity storage
+  TF_PROXY_UNITS: proxytarget # after the load balancer exists; then the wait for the proxy target
+  TF_LAST_UNITS: rotation alarms
+  TERRAFORM_VERSION: "1.16.2"
+  TERRAGRUNT_VERSION: "1.1.5"
+  TERRAGRUNT_SHA256: "ffc9a19a2eeb5bd9d8dcf8fb7ce3f2a51754a815fecfbdd4aaa35e526dd1d352"
 
 jobs:
   deploy:
@@ -67,6 +79,7 @@ jobs:
     timeout-minutes: 90
     env:
       ENVIRONMENT: ${{ inputs.environment }}
+      IAC_TOOL: ${{ vars.IAC_TOOL || 'cloudformation' }}
     outputs:
       image_digest: ${{ steps.image.outputs.image_digest }}
       source_commit: ${{ steps.source.outputs.source_commit }}
@@ -76,6 +89,11 @@ jobs:
           TARGET: ${{ inputs.environment }}
           REF: ${{ github.ref }}
         run: |
+          # The value of the variable is never printed.
+          if [ "$IAC_TOOL" != "cloudformation" ] && [ "$IAC_TOOL:$TARGET" != "terraform:dev" ]; then
+            echo "::error::Unsupported value for the IAC_TOOL variable. Use cloudformation (default), or terraform for dev only."
+            exit 1
+          fi
           case "$TARGET" in
             dev) ;;
             prod)
@@ -156,6 +174,14 @@ jobs:
           python -m pip install --disable-pip-version-check -r scripts/requirements-dev.txt
           python -m pip install --disable-pip-version-check "aws-sam-cli==${SAM_CLI_VERSION}"
 
+      - name: "Terraform: setup"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        uses: ./.github/actions/setup-iac
+        with:
+          terraform-version: ${{ env.TERRAFORM_VERSION }}
+          terragrunt-version: ${{ env.TERRAGRUNT_VERSION }}
+          terragrunt-sha256: ${{ env.TERRAGRUNT_SHA256 }}
+
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -177,6 +203,7 @@ jobs:
 
       # The SAM artifact bucket belongs to the add-ons baseline; its name is published in this SSM parameter.
       - name: Read the SAM artifact bucket name
+        if: ${{ env.IAC_TOOL == 'cloudformation' }}
         env:
           BUCKET_PARAMETER: /addons/org/sam-artifacts/bucket-name
         run: |
@@ -187,9 +214,19 @@ jobs:
             { echo "::error::The SSM parameter $BUCKET_PARAMETER does not hold a bucket name"; exit 1; }
           echo "SAM_ARTIFACT_BUCKET=$bucket" >> "$GITHUB_ENV"
 
-      # Fails closed: exit 2 (owned by Terraform), 3 (both) and 4 (unreadable) stop the deployment.
-      - name: Owner guard (CloudFormation only)
-        run: python scripts/iac_owner_guard.py check --tool cloudformation --env "$ENVIRONMENT"
+      # Fails closed: exit 2 (owned by the other tool), 3 (both) and 4 (unreadable) stop the deployment. A review-only
+      # run of Terraform writes nothing, so it may look while CloudFormation owns dev; "both" and unreadable still stop.
+      - name: Owner guard (one tool per environment)
+        id: owner
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$IAC_TOOL" = "terraform" ]; then
+            python scripts/iac_owner_guard.py detect --env "$ENVIRONMENT" | tee -a "$GITHUB_OUTPUT"
+            if [ "$DRY_RUN" = "true" ]; then exit 0; fi
+          fi
+          python scripts/iac_owner_guard.py check --tool "$IAC_TOOL" --env "$ENVIRONMENT"
 
       - name: Package the rotation function
         run: python scripts/package_rotation.py
@@ -198,16 +235,81 @@ jobs:
       # is named with the platform stack that publishes it). Dry run: always for prod, on request for dev; the alarms
       # stack is not part of it (its dimensions exist only after the release).
       - name: Dry run of the stacks, change sets without executing
-        if: ${{ inputs.environment == 'prod' || inputs.dry_run }}
+        if: ${{ env.IAC_TOOL == 'cloudformation' && (inputs.environment == 'prod' || inputs.dry_run) }}
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --through "$THROUGH_UNIT" --dry-run
 
       - name: Deploy the stacks (security through storage)
-        if: ${{ !inputs.dry_run }}
+        if: ${{ env.IAC_TOOL == 'cloudformation' && !inputs.dry_run }}
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --through "$THROUGH_UNIT"
+
+      - name: "Terraform: contract preflight"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: python scripts/contract_check.py preflight --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT"
+
+      # With no owner, a name of the two secrets still reserved by an earlier destroy would fail the first apply.
+      - name: "Terraform: the secret names are free"
+        if: ${{ env.IAC_TOOL == 'terraform' && steps.owner.outputs.owner == 'none' }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: python scripts/post_destroy_check.py --secret-names --repo-name "$REPO_NAME" --env "$ENVIRONMENT" --region "$AWS_REGION"
+
+      - name: "Terraform: review-only plan of every unit"
+        if: ${{ env.IAC_TOOL == 'terraform' && inputs.dry_run }}
+        uses: ./.github/actions/tf-units
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+          TG_ROTATION_ZIP: ${{ github.workspace }}/.build/rotation/db-rotation.zip
+        with:
+          units: ${{ env.TF_SECURITY_UNITS }} ${{ env.TF_APP_UNITS }} ${{ env.TF_PROXY_UNITS }} ${{ env.TF_LAST_UNITS }}
+          mode: review-only
+
+      - name: "Terraform: security unit"
+        if: ${{ env.IAC_TOOL == 'terraform' && !inputs.dry_run }}
+        uses: ./.github/actions/tf-units
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+        with:
+          units: ${{ env.TF_SECURITY_UNITS }}
+          mode: deploy
+
+      # Written only while a secret has no current value, so a rotated password is never overwritten. The names and
+      # the user are the defaults of database.yaml, as in the unit database.
+      - name: "Terraform: first values of the two secrets"
+        if: ${{ env.IAC_TOOL == 'terraform' && !inputs.dry_run }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -euo pipefail
+          value() { jq -er ".$1.value" "$RUNNER_TEMP/tf/outputs/security.json"; }
+          python scripts/secret_seed.py --secret-id "$(value app_secret_name)" --key password --length 32 \
+            --field dbname=calculator --field username=calc_app
+          python scripts/secret_seed.py --secret-id "$(value cursor_secret_name)" --key cursor_key --length 48
+
+      # A session lasts one hour: the database and its proxy take most of the next step.
+      - name: "Terraform: renew the credentials for the units"
+        if: ${{ env.IAC_TOOL == 'terraform' && !inputs.dry_run }}
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-deploy-${{ inputs.environment }}-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: "Terraform: application units"
+        if: ${{ env.IAC_TOOL == 'terraform' && !inputs.dry_run }}
+        uses: ./.github/actions/tf-units
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+        with:
+          units: ${{ env.TF_APP_UNITS }}
+          mode: deploy
 
       # The chart values: stack outputs plus ingress.securityGroupId (value of
       # /platform/<env>/apps/calculator/alb-frontend-security-group-id), written under /oecalc/<env>/gitops-values/ for
@@ -226,7 +328,9 @@ jobs:
           TAG_APP_NAME=$(jq -r '.Tags["app-name"]' "$file")
           TAG_REPO_NAME=$(jq -r '.Tags["repo-name"]' "$file")
           export TAG_TEAM_OWNER TAG_PROJECT_NAME TAG_APP_NAME TAG_REPO_NAME
-          python scripts/gitops_values.py publish --env "$ENVIRONMENT"
+          source_flags=()
+          if [ "$IAC_TOOL" = "terraform" ]; then source_flags=(--outputs-dir "$RUNNER_TEMP/tf/outputs"); fi
+          python scripts/gitops_values.py publish --env "$ENVIRONMENT" "${source_flags[@]}"
 
       # A session lasts one hour (role maximum): renewed here so the arm64
       # build and push do not run on the one of the stacks.
@@ -256,8 +360,13 @@ jobs:
         if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
-          repository_uri=$(python scripts/cfn_deploy.py output --env "$ENVIRONMENT" --unit registry --key RepositoryUri)
-          repository_name=$(python scripts/cfn_deploy.py output --env "$ENVIRONMENT" --unit registry --key RepositoryName)
+          if [ "$IAC_TOOL" = "terraform" ]; then
+            repository_uri=$(jq -er .repository_url.value "$RUNNER_TEMP/tf/outputs/registry.json")
+            repository_name=$(jq -er .repository_name.value "$RUNNER_TEMP/tf/outputs/registry.json")
+          else
+            repository_uri=$(python scripts/cfn_deploy.py output --env "$ENVIRONMENT" --unit registry --key RepositoryUri)
+            repository_name=$(python scripts/cfn_deploy.py output --env "$ENVIRONMENT" --unit registry --key RepositoryName)
+          fi
           registry="${repository_uri%%/*}"
           echo "::add-mask::$registry"
           echo "::add-mask::$repository_uri"
@@ -383,6 +492,7 @@ jobs:
     timeout-minutes: 90
     env:
       ENVIRONMENT: ${{ inputs.environment }}
+      IAC_TOOL: ${{ vars.IAC_TOOL || 'cloudformation' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -398,6 +508,19 @@ jobs:
 
       - name: Install tooling (pinned)
         run: python -m pip install --disable-pip-version-check -r scripts/requirements-dev.txt
+
+      - name: "Terraform: setup"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        uses: ./.github/actions/setup-iac
+        with:
+          terraform-version: ${{ env.TERRAFORM_VERSION }}
+          terragrunt-version: ${{ env.TERRAGRUNT_VERSION }}
+          terragrunt-sha256: ${{ env.TERRAGRUNT_SHA256 }}
+
+      # Built before the credentials exist; the same deterministic package as the first job.
+      - name: "Terraform: package the rotation function"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        run: python scripts/package_rotation.py
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
@@ -454,9 +577,42 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
 
+      # "Re-run failed jobs" runs this job alone, possibly after a destroy: the owner is checked again.
+      - name: "Terraform: owner guard"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        run: python scripts/iac_owner_guard.py check --tool terraform --env "$ENVIRONMENT"
+
+      - name: "Terraform: proxy target unit"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        uses: ./.github/actions/tf-units
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+        with:
+          units: ${{ env.TF_PROXY_UNITS }}
+          mode: deploy
+
+      # Terraform registers the target and returns; CloudFormation waits for it. Only State and Reason (fixed words)
+      # are printed. "Re-run failed jobs" plans no change and waits again.
+      - name: "Terraform: wait for the proxy target"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -euo pipefail
+          proxy=$(jq -er .proxy_name.value "$RUNNER_TEMP/tf/outputs/proxytarget.json")
+          for _ in $(seq 1 80); do
+            health=$(aws rds describe-db-proxy-targets --db-proxy-name "$proxy" \
+              --query 'Targets[0].TargetHealth.[State,Reason]' --output text 2>/dev/null) || health=UNKNOWN
+            [[ "$health" =~ ^AVAILABLE([[:space:]]|$) ]] && { echo "The proxy target is available"; exit 0; }
+            sleep 15
+          done
+          echo "::error::The proxy target is not available after 20 minutes (state and reason: $health)"
+          exit 1
+
       # Only now: the Ingress exists after the PreSync migrate hook succeeded, so the application database user
       # exists and the proxy target can become available (CloudFormation waits up to 20 minutes for it).
       - name: Deploy the proxy target stack
+        if: ${{ env.IAC_TOOL == 'cloudformation' }}
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --only "$PROXY_UNIT"
@@ -471,7 +627,27 @@ jobs:
           python scripts/discover_targets.py --repo-name "$repo_name" --namespace "$namespace" --wait-seconds 300 \
             --github-env "$GITHUB_ENV"
 
+      - name: "Terraform: renew the credentials for the last units"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-status-${{ inputs.environment }}-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: "Terraform: rotation and alarms units"
+        if: ${{ env.IAC_TOOL == 'terraform' }}
+        uses: ./.github/actions/tf-units
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+          TG_ROTATION_ZIP: ${{ github.workspace }}/.build/rotation/db-rotation.zip
+        with:
+          units: ${{ env.TF_LAST_UNITS }}
+          mode: deploy
+
       - name: Deploy the alarms stack
+        if: ${{ env.IAC_TOOL == 'cloudformation' }}
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --only "$LAST_UNIT"

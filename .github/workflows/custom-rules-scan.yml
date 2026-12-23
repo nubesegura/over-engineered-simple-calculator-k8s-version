@@ -20,7 +20,7 @@ env:
   RULES_REPOSITORY: nubesegura/nubesegura-checkov-custom-rules
   RULES_COMMIT: 698ec0039d0ea1c6c3c3a5558e38c0a38069d579 # v1.2.1
   RULES_DISPLAY: v1.2.1
-  SCAN_DIRECTORY: aws/templates
+  SCAN_DIRECTORY: aws
   BRANCH_ENVIRONMENTS: develop=dev,main=prod
 
 jobs:

@@ -1225,3 +1225,16 @@ def test_a_command_that_hangs_is_stopped_with_a_clear_error(monkeypatch: pytest.
     monkeypatch.setattr(subprocess, "run", hang)
     with pytest.raises(deploy.DeployError, match="timed out"):
         deploy.run(["aws", "cloudformation", "describe-stacks"])
+
+
+def test_the_terraform_destroy_removes_only_the_proxy_log_group(repo: Path, cli: FakeCli) -> None:
+    world = World(cli)
+    others = [PROXY_LOG_GROUP + "-old", "/aws/rds/proxy/rdsp-useast2-oecalc-eks-prod"]
+    world.log_groups = [PROXY_LOG_GROUP, *others]
+    command = ["remove-proxy-log-group", "--env", "dev"]
+    assert deploy.main(command) == 0 and world.log_groups == others
+    assert deploy.main(command) == 0 and world.log_groups == others  # an absent group is not an error
+    assert len(cli.called("logs delete-log-group")) == 1
+    assert not cli.called("cloudformation delete-stack")
+    with pytest.raises(SystemExit):
+        deploy.main(["remove-proxy-log-group", "--env", "prod"])

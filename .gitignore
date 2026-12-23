@@ -18,6 +18,12 @@ CLAUDE.local.md
 *.tfstate
 *.tfstate.*
 
+# Terraform and Terragrunt working folders and saved plans
+.terraform/
+.terragrunt-cache/
+*.tfplan
+*.tfplan.json
+
 # Python tooling
 .venv/
 **/.venv/

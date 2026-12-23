@@ -43,6 +43,7 @@ ALLOWED_IDENTIFIERS = {
 }
 # Email domains the project uses on purpose, each with its reason.
 ALLOWED_EMAIL_DOMAINS = {
+    "unit.localdomain": "fictitious address of the mocked Terraform tests: the topic block refuses reserved domains",
     "example.com": "reserved documentation domain (RFC 2606)",
     "example.test": "reserved test domain (RFC 2606)",
     "example.invalid": "reserved invalid domain (RFC 2606)",

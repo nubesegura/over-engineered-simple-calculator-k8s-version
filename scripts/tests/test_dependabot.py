@@ -10,7 +10,11 @@ from conftest import REPO
 
 CONFIG: dict[str, Any] = yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
 UPDATES: list[dict[str, Any]] = CONFIG["updates"]
-MANIFESTS = {"pip": ("requirements.txt", "requirements-dev.txt", "pyproject.toml"), "docker": ("Dockerfile",)}
+MANIFESTS = {
+    "pip": ("requirements.txt", "requirements-dev.txt", "pyproject.toml"),
+    "docker": ("Dockerfile",),
+    "terraform": ("versions.tf", "terragrunt.hcl"),
+}
 
 
 def directories(update: dict[str, Any]) -> list[str]:
@@ -18,7 +22,7 @@ def directories(update: dict[str, Any]) -> list[str]:
 
 
 def test_one_weekly_utc_entry_per_ecosystem_with_the_pr_limit_and_no_assignees() -> None:
-    assert sorted(u["package-ecosystem"] for u in UPDATES) == ["docker", "github-actions", "pip"]
+    assert sorted(u["package-ecosystem"] for u in UPDATES) == ["docker", "github-actions", "pip", "terraform"]
     for update in UPDATES:
         schedule = update["schedule"]
         assert schedule["interval"] == "weekly" and schedule["day"] == "monday" and schedule["timezone"] == "Etc/UTC"

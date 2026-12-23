@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -386,3 +387,22 @@ def test_a_missing_parameter_is_none_and_any_other_error_is_raised() -> None:
     assert gv.AwsSource(None, Ssm("ParameterNotFound"), {}).parameter("/x") is None
     with pytest.raises(Exception, match="x"):
         gv.AwsSource(None, Ssm("AccessDeniedException"), {}).parameter("/x")
+
+
+def test_the_terraform_outputs_give_the_same_chart_values(tmp_path: Path) -> None:
+    for key, (unit, output) in gv.OUTPUT_KEYS.items():
+        tf_unit, tf_output = gv.TERRAFORM_OUTPUT_KEYS[key]
+        path = tmp_path / f"{tf_unit}.json"
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        data[tf_output] = {"value": OUTPUTS[unit][output]}
+        path.write_text(json.dumps(data), encoding="utf-8")
+    assert set(gv.TERRAFORM_OUTPUT_KEYS) == set(gv.OUTPUT_KEYS)
+    outputs = gv.OutputsSource(tmp_path, source())
+    options: dict[str, Any] = {"env": "dev", "config": CONFIG, "environ": ENV, "chart": CHART}
+    assert gv.collect_values(outputs, keys=gv.TERRAFORM_OUTPUT_KEYS, **options) == collect()
+    (tmp_path / "registry.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(gv.ValuesError, match="image.repository is missing"):
+        gv.collect_values(outputs, keys=gv.TERRAFORM_OUTPUT_KEYS, **options)
+    units = Path(gv.REPO_ROOT, "aws", "terraform", "components")
+    for unit, output in gv.TERRAFORM_OUTPUT_KEYS.values():
+        assert f'output "{output}"' in (units / unit / "outputs.tf").read_text(encoding="utf-8")
