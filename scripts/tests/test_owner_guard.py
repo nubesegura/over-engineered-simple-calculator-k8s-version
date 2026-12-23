@@ -2,8 +2,8 @@
 
 check: owner none, terraform or cloudformation, each with the requested tool (six cases), both tools, and
 unreadable CloudFormation or Terraform state. detect: none, terraform, cloudformation, both, unreadable.
-The repository uses CloudFormation only, so the Terraform side is exercised with a fixture stacks file that
-defines the state patterns, and the real stacks.json is checked to be CloudFormation-only.
+Terraform is a path of dev only: the cases use a fixture stacks file, and the real stacks.json is checked to look
+for a state in dev and never in prod.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import iac_owner_guard as guard
 import pytest
 from conftest import REPO
 
-ACCOUNT = "111122223333"
+STATE_BUCKET = "state-mock"
 STACK_SECURITY = "stk-useast2-oecalc-eks-security-dev"
 STATE_WITH_RESOURCES = json.dumps(
     {
@@ -41,8 +41,9 @@ def stacks_file(tmp_path: Path) -> Path:
     data = {
         "region": "us-east-2",
         "repository": "repo",
-        "terraformStateBucketPattern": "bckt-{region_code}-tf-state-{env}-{account_id}",
-        "terraformStateKeyPattern": "{repository}/{env}/{unit}/terraform.tfstate",
+        "terraformState": {
+            "dev": {"bucketParameter": "/mock/bucket", "keyPattern": "{repository}/{env}/{unit}/terraform.tfstate"}
+        },
         "environments": {"dev": entries},
     }
     path = tmp_path / "stacks.json"
@@ -68,8 +69,8 @@ class FakeAws:
 
     def __call__(self, args: list[str], region: str, profile: str | None) -> guard.CliResult:
         self.calls.append(args)
-        if args[:2] == ["sts", "get-caller-identity"]:
-            return guard.CliResult(0, ACCOUNT + "\n", "")
+        if args[:2] == ["ssm", "get-parameter"]:
+            return guard.CliResult(0, STATE_BUCKET + "\n", "")
         if args[:2] == ["cloudformation", "describe-stacks"]:
             if self.cfn_error:
                 return guard.CliResult(254, "", "An error occurred (AccessDenied) when calling DescribeStacks")
@@ -214,15 +215,19 @@ def test_a_delete_complete_stack_is_not_an_owner(
     assert run_detect(monkeypatch, fake, stacks_file, capsys) == (0, "owner=none\n")
 
 
-def test_real_stacks_file_has_no_terraform_side_so_the_owner_is_cloudformation_or_none(
+def test_real_stacks_file_looks_for_a_terraform_state_in_dev_only(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     real = REPO / "aws" / "templates" / "stacks.json"
     fake = FakeAws(states={"security": STATE_WITH_RESOURCES})
-    assert run_detect(monkeypatch, fake, real, capsys) == (0, "owner=none\n")
-    assert not [c for c in fake.calls if c[0] == "s3api"]
-    cfn = FakeAws(stacks={STACK_SECURITY: "CREATE_COMPLETE"})
-    assert run_detect(monkeypatch, cfn, real, capsys) == (0, "owner=cloudformation\n")
+    assert run_detect(monkeypatch, fake, real, capsys) == (0, "owner=terraform\n")
+    assert fake.calls[9][:4] == ["ssm", "get-parameter", "--name", "/addons/org/tfstate/bucket-name"]
+    keys = [c[c.index("--key") + 1] for c in fake.calls if c[:2] == ["s3api", "head-object"]]
+    assert keys[0] == "over-engineered-simple-calculator-k8s-version/dev/security/terraform.tfstate" and len(keys) == 9
+    prod = FakeAws()
+    monkeypatch.setattr(guard, "run_aws", prod)
+    assert guard.main(["check", "--tool", "cloudformation", "--env", "prod", "--stacks-file", str(real)]) == 0
+    assert {tuple(c[:2]) for c in prod.calls} == {("cloudformation", "describe-stacks")}
 
 
 def test_malformed_state_fails_closed(
@@ -268,16 +273,17 @@ def test_stack_without_a_status_fails_closed(
     )
 
 
-def test_unreadable_account_fails_closed(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stacks_file: Path
+@pytest.mark.parametrize("reply", [(255, "", "AccessDenied"), (0, "None\n", ""), (0, "", "")])
+def test_an_unreadable_state_bucket_name_fails_closed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stacks_file: Path, reply: tuple[int, str, str]
 ) -> None:
-    def no_account(args: list[str], _region: str, _profile: str | None) -> guard.CliResult:
-        if args[0] == "sts":
-            return guard.CliResult(1, "", "denied")
-        return guard.CliResult(254, "", "Stack does not exist")
+    fake = FakeAws()
 
-    monkeypatch.setattr(guard, "run_aws", no_account)
-    assert guard.main(["detect", "--env", "dev", "--stacks-file", str(stacks_file)]) == guard.EXIT_UNREADABLE
+    def answer(args: list[str], region: str, profile: str | None) -> guard.CliResult:
+        return guard.CliResult(*reply) if args[0] == "ssm" else fake(args, region, profile)
+
+    monkeypatch.setattr(guard, "run_aws", answer)
+    assert guard.main(["check", "--tool", "terraform", "--env", "dev", "--stacks-file", str(stacks_file)]) == 4
 
 
 def test_missing_stacks_file_fails_closed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

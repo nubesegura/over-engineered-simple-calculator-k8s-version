@@ -1,0 +1,3 @@
+# Temporary exceptions of the plan check, approved by the owner. Remove each line after the deployment that needs it.
+# One per line: <unit> <replace|delete|forget> <exact resource address>
+# The key, the database, the secrets and the bucket are never accepted here.

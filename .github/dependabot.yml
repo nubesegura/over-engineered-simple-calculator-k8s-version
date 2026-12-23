@@ -5,7 +5,7 @@
 #
 # The repository pins GitHub Actions by commit SHA (with the version in a trailing comment) and images by digest;
 # Dependabot keeps that style when it updates them. Not covered by Dependabot, so they are refreshed by hand:
-# the postgres service image of ci.yml (env POSTGRES_IMAGE), the Helm archive checksum and the add-on versions.
+# the postgres service image of ci.yml (env POSTGRES_IMAGE), the Terraform, Terragrunt and Helm versions and checksums and the add-on versions.
 version: 2
 
 updates:
@@ -28,6 +28,40 @@ updates:
           - minor
           - patch
 
+  # Provider of the Terraform components; the block tags are recorded by hand in aws/terraform/block-pins.txt.
+  - package-ecosystem: terraform
+    directories:
+      - /aws/terraform/components/security
+      - /aws/terraform/components/network
+      - /aws/terraform/components/registry
+      - /aws/terraform/components/database
+      - /aws/terraform/components/proxytarget
+      - /aws/terraform/components/identity
+      - /aws/terraform/components/storage
+      - /aws/terraform/components/rotation
+      - /aws/terraform/components/alarms
+      - /aws/terraform/environments/dev/security
+      - /aws/terraform/environments/dev/network
+      - /aws/terraform/environments/dev/registry
+      - /aws/terraform/environments/dev/database
+      - /aws/terraform/environments/dev/proxytarget
+      - /aws/terraform/environments/dev/identity
+      - /aws/terraform/environments/dev/storage
+      - /aws/terraform/environments/dev/rotation
+      - /aws/terraform/environments/dev/alarms
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(terraform)"
+    groups:
+      terraform:
+        patterns:
+          - "*"
+
   - package-ecosystem: docker
     directory: /src/backend
     schedule:
@@ -44,7 +78,9 @@ updates:
           - "*"
 
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/setup-iac
     schedule:
       interval: weekly
       day: monday

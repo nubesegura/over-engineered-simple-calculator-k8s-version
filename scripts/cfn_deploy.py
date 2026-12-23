@@ -947,6 +947,12 @@ def command_params(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_remove_proxy_log_group(args: argparse.Namespace) -> int:
+    """For the Terraform destroy, after its units: the same safeguard as at the end of the CloudFormation destroy."""
+    remove_proxy_log_group(load_parameters(args.env), args.env)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -980,6 +986,9 @@ def build_parser() -> argparse.ArgumentParser:
     destroy.add_argument("--env", required=True, choices=["dev"])
     destroy.add_argument("--mode", required=True, choices=["plan", "destroy"])
     destroy.set_defaults(handler=command_destroy)
+    log_group = sub.add_parser("remove-proxy-log-group")
+    log_group.add_argument("--env", required=True, choices=["dev"])
+    log_group.set_defaults(handler=command_remove_proxy_log_group)
     output = sub.add_parser("output")
     output.add_argument("--env", required=True, choices=["dev", "prod"])
     output.add_argument("--unit", required=True)

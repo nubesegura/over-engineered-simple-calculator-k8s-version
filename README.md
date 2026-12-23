@@ -29,12 +29,13 @@ GitHub App token. No secret, account number, ARN with an account or email addres
 ## Checks (same commands as the CI, from the repository root, on Linux)
 
 ```
-pip install -r scripts/requirements-dev.txt cfn-lint==1.48.1
-cfn-lint --regions us-east-2 -- aws/templates/*.yaml
-python -m pytest scripts/tests chart src/backend/calculator_core/tests --cov=scripts
-ruff check scripts && ruff format --check scripts && mypy --config-file pyproject.toml scripts
+bash scripts/ci_local.sh            # every job of ci.yml (iac python-core chart image terraform); tools and variables in the script header
 ```
 
 Workflows: `ci.yml` (quality gates), `custom-rules-scan.yml` (organization Checkov rules), `deploy-dev.yml`,
 `deploy-prod.yml` (dry run first, main only) and `deploy.yml` (reusable), `destroy.yml` (dev only, calculator stacks only). Actions are pinned by
 commit SHA; AWS access is OIDC only.
+
+Deploy DEV takes a `mode` input (`deploy` or `review-only`). The GitHub variable `IAC_TOOL` of `dev` picks the tool:
+unset or `cloudformation`, or `terraform` (`aws/terraform/`); `prod` uses CloudFormation only. Destroy DEV uses the tool that
+owns `dev`.

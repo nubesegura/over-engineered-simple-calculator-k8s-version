@@ -4,6 +4,14 @@ name: Deploy DEV
 # dev must already be deployed (its contract parameters /platform/dev/... are checked before any change set).
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "deploy (default), or review-only: change sets or plans are checked and nothing is applied"
+        type: choice
+        options:
+          - deploy
+          - review-only
+        default: deploy
 
 permissions:
   id-token: write
@@ -23,6 +31,7 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       environment: dev
+      dry_run: ${{ inputs.mode == 'review-only' }}
     # Explicit secrets (no `secrets: inherit`): the called job sets `environment:`, so GitHub resolves these
     # names from that environment's secrets; the repository secrets (scan tokens) never reach it.
     secrets:

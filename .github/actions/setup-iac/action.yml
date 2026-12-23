@@ -1,0 +1,34 @@
+name: Set up Terraform and Terragrunt
+description: Installs the pinned Terraform and Terragrunt (the binary verified against the given SHA-256).
+
+inputs:
+  terraform-version:
+    description: Terraform version
+    required: true
+  terragrunt-version:
+    description: Terragrunt version, without the leading "v"
+    required: true
+  terragrunt-sha256:
+    description: SHA-256 of terragrunt_linux_amd64 of that version
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      with:
+        terraform_version: ${{ inputs.terraform-version }}
+        terraform_wrapper: false
+
+    - name: Install Terragrunt (pinned, checksum verified)
+      shell: bash
+      env:
+        VERSION: ${{ inputs.terragrunt-version }}
+        SHA256: ${{ inputs.terragrunt-sha256 }}
+      run: |
+        set -euo pipefail
+        curl -fsSL -o "$RUNNER_TEMP/terragrunt_linux_amd64" \
+          "https://github.com/gruntwork-io/terragrunt/releases/download/v${VERSION}/terragrunt_linux_amd64"
+        (cd "$RUNNER_TEMP" && echo "${SHA256}  terragrunt_linux_amd64" | sha256sum -c -)
+        sudo install -m 0755 "$RUNNER_TEMP/terragrunt_linux_amd64" /usr/local/bin/terragrunt

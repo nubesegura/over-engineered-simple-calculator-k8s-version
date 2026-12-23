@@ -438,3 +438,44 @@ def test_the_check_is_for_the_dev_destroy_only(account: Account, capsys: pytest.
     assert check.main(["--repo-name", REPO_NAME, "--env", "prod"]) == 2
     assert "dev" in capsys.readouterr().out
     assert not account.queries
+
+
+def test_a_reserved_secret_name_blocks_and_both_alarm_prefixes_are_found(
+    account: Account, capsys: pytest.CaptureFixture[str]
+) -> None:
+    account.responses["secretsmanager list-secrets"] = {
+        "SecretList": [{"Name": "sm-useast2-oecalc-eks-app-dev", "DeletedDate": 1}]
+    }
+    account.responses["cloudwatch describe-alarms"] = {
+        "MetricAlarms": [{"AlarmName": f"{p}-useast2-oecalc-eks-alb-5xx-dev"} for p in ("alm", "alrm")]
+    }
+    assert run_main() == 1
+    out = capsys.readouterr().out
+    assert "LEFT OVER: 3" in out and "secret: sm-useast2-oecalc-eks-app-dev (scheduled for deletion)" in out
+
+
+@pytest.mark.parametrize(
+    ("reply", "code", "text"),
+    [
+        (Reply(returncode=254, stderr="ResourceNotFoundException"), 0, "Secret name free"),
+        ({"Name": "x"}, 1, "already exists with no owner"),
+        ({"Name": "x", "DeletedDate": "2026-01-01"}, 1, "still reserved"),
+        (Reply(returncode=254, stderr="AccessDeniedException"), 2, "cannot complete"),
+    ],
+)
+def test_the_secret_names_before_the_first_apply(
+    account: Account,
+    cli: FakeCli,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    reply: Any,
+    code: int,
+    text: str,
+) -> None:
+    sleeps: list[int] = []
+    monkeypatch.setattr("post_destroy_check.time.sleep", sleeps.append)
+    cli.on("secretsmanager describe-secret", lambda command: reply)
+    assert run_main("--secret-names") == code
+    assert text in capsys.readouterr().out
+    assert sum(sleeps) == (19 * 30 if text == "still reserved" else 0)
+    assert not account.queries  # only the two names are read

@@ -23,6 +23,10 @@ env:
   # linux-amd64 (runner) archive; the build project pins the linux-arm64 one (f14e804d...) from the same release
   HELM_AMD64_SHA256: "1e4ab49e429626cf6c6958d914248b78c9730803c2751b87627e171dc800e7bb"
   PIP_AUDIT_VERSION: "2.10.1"
+  # Terraform path (dev); the linux-amd64 checksum of the Terragrunt release binary
+  TERRAFORM_VERSION: "1.16.2"
+  TERRAGRUNT_VERSION: "1.1.5"
+  TERRAGRUNT_SHA256: "ffc9a19a2eeb5bd9d8dcf8fb7ce3f2a51754a815fecfbdd4aaa35e526dd1d352"
   # postgres:17.11 pinned by the digest of its multi-architecture manifest (resolved from Docker Hub, 2026-10).
   # Pulled from the ECR Public mirror of the Docker official image (same digest) to avoid Docker Hub anonymous pull limits.
   POSTGRES_IMAGE: "public.ecr.aws/docker/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
@@ -43,84 +47,16 @@ jobs:
           cache: pip
           cache-dependency-path: scripts/requirements-dev.txt
 
-      - name: Install tooling (pinned)
-        run: |
-          python -m pip install --disable-pip-version-check -r scripts/requirements-dev.txt
-          python -m pip install --disable-pip-version-check "cfn-lint==${CFN_LINT_VERSION}" "aws-sam-cli==${SAM_CLI_VERSION}"
-
       - name: Install shellcheck
-        run: |
-          set -euo pipefail
-          command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
-          shellcheck --version
+        run: command -v shellcheck >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
 
-      - name: Shellcheck (load test script)
-        run: shellcheck -S warning scripts/loadtest/run.sh
-
-      - name: cfn-lint (every template)
-        run: cfn-lint --regions us-east-2 -- aws/templates/*.yaml
-
-      - name: SAM validate (lint), dev and prod
-        run: |
-          set -euo pipefail
-          for env in dev prod; do
-            for template in aws/templates/*.yaml; do
-              sam validate --lint --config-file ../samconfig.toml --config-env "$env" --region us-east-2 --template-file "$template"
-            done
-          done
-
-      - name: Deployment scripts and template tests (coverage at least 85 percent)
-        run: python -m pytest scripts/tests -q --cov=scripts --cov-fail-under=85
-
-      - name: No account number or ARN with an account in the parameter files
-        run: |
-          set -euo pipefail
-          for env in dev prod; do
-            if grep -nE '(^|[^0-9])[0-9]{12}([^0-9]|$)|arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:[0-9]{12}' "aws/parameters/${env}.json"; then
-              echo "::error::aws/parameters/${env}.json holds an account number"
-              exit 1
-            fi
-          done
-
-      - name: Migrations contain only transactional SQL
-        run: python scripts/check_migrations_sql.py
-
-      - name: Rotation function tests (coverage at least 85 percent)
-        working-directory: src/rotation
-        run: |
-          python -m pip install --disable-pip-version-check -r requirements.txt
-          python -m pytest -q
-
-      - name: Ruff and mypy on the rotation function
-        working-directory: src/rotation
-        run: |
-          ruff check .
-          ruff format --check .
-          mypy app.py
-
-      - name: No environment file is tracked
-        run: |
-          set -euo pipefail
-          tracked="$(git ls-files '*.env' '.env' '.env.*' | grep -v -x '.env.example' || true)"
-          if [ -n "$tracked" ]; then
-            echo "::error::An environment file is tracked (file names below)"
-            printf '%s\n' "$tracked"
-            exit 1
-          fi
-
-      - name: Ruff and mypy on the deployment scripts
-        run: |
-          ruff check scripts
-          ruff format --check scripts
-          mypy --config-file pyproject.toml scripts
+      - name: cfn-lint, sam validate, tests, ruff and mypy
+        run: bash scripts/ci_local.sh iac
 
   python-core:
     name: Python core (lint, types, layering, tests with PostgreSQL, audit)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: src/backend/calculator_core
     services:
       postgres:
         # Same image as POSTGRES_IMAGE above (service images cannot read the workflow env).
@@ -138,7 +74,6 @@ jobs:
           --health-retries 12
     env:
       TEST_DATABASE_URL: postgresql://postgres:ci-only-password@localhost:5432/postgres
-      PYTHONPATH: src
     steps:
       - name: Checkout Repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -150,45 +85,8 @@ jobs:
           cache: pip
           cache-dependency-path: src/backend/calculator_core/requirements-dev.txt
 
-      - name: Install dependencies (pinned)
-        run: python -m pip install --disable-pip-version-check -r requirements-dev.txt
-
-      - name: Ruff (lint and format)
-        run: |
-          ruff check .
-          ruff format --check .
-
-      - name: Mypy (strict)
-        run: mypy
-
-      - name: Layering (import-linter)
-        run: lint-imports
-
-      - name: Tests (coverage at least 85 percent, PostgreSQL service)
-        run: python -m pytest -q
-
-      # The tests marked postgres skip themselves without TEST_DATABASE_URL; a skipped test here would hide a broken
-      # service, so the job fails unless every one of them ran and passed.
-      - name: Fail if the PostgreSQL tests were skipped
-        run: |
-          set -o pipefail
-          python -m pytest -m postgres -rs -q --no-cov -p no:cacheprovider | tee "$RUNNER_TEMP/postgres-tests.txt"
-          if grep -qi "skipped" "$RUNNER_TEMP/postgres-tests.txt"; then
-            echo "::error::The PostgreSQL tests were skipped: TEST_DATABASE_URL or the service is not working"
-            exit 1
-          fi
-          grep -qE "[0-9]+ passed" "$RUNNER_TEMP/postgres-tests.txt" || { echo "::error::No PostgreSQL test passed"; exit 1; }
-
-      - name: Consistent dependencies (pip check)
-        run: python -m pip check
-
-      # pip-audit is pinned to the job (its own dependencies are not hash-locked, so the tool itself is not fully
-      # reproducible). It fails on any known vulnerability of the pinned runtime requirements: it cannot filter
-      # by severity, and a finding is reviewed by the owner instead of waved through.
-      - name: Audit runtime dependencies (pip-audit)
-        run: |
-          python -m pip install --disable-pip-version-check "pip-audit==${PIP_AUDIT_VERSION}"
-          pip-audit -r requirements.txt --no-deps --disable-pip --strict
+      - name: Ruff, mypy, layering, tests with PostgreSQL and dependency audit
+        run: bash scripts/ci_local.sh python-core
 
   chart:
     name: Chart (helm lint, render tests, types)
@@ -205,9 +103,6 @@ jobs:
           cache: pip
           cache-dependency-path: scripts/requirements-dev.txt
 
-      - name: Install tooling (pinned)
-        run: python -m pip install --disable-pip-version-check -r scripts/requirements-dev.txt
-
       - name: Install helm (pinned, checksum verified)
         run: |
           set -euo pipefail
@@ -217,45 +112,8 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
           helm version --short
 
-      # Placeholder values only (chart/README.md lists the ones a deployment passes); prod also needs the WAF ARN.
-      - name: Helm lint (dev and prod)
-        run: |
-          set -euo pipefail
-          for env in dev prod; do
-            extra=()
-            if [ "$env" = "prod" ]; then
-              extra+=(--set-string "ingress.wafAclArn=arn:aws:wafv2:us-east-2:000000000000:regional/webacl/example/00000000-0000-0000-0000-000000000000")
-            fi
-            helm lint chart -f "chart/values-${env}.yaml" --namespace calculator \
-              --set-string image.repository=registry.example.invalid/calc/app \
-              --set-string "image.digest=sha256:$(printf 'a%.0s' {1..64})" \
-              --set-string app.alertsTopicArn=arn:aws:sns:us-east-2:000000000000:example-alerts \
-              --set-string app.appSecretArn=arn:aws:secretsmanager:us-east-2:000000000000:secret:example-app \
-              --set-string 'app.masterSecretArn=arn:aws:secretsmanager:us-east-2:000000000000:secret:rds!db-1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d-AbC123' \
-              --set-string app.dbHost=proxy.example.invalid \
-              --set-string app.dbInstanceHost=instance.example.invalid \
-              --set-string ingress.certificateArn=arn:aws:acm:us-east-2:000000000000:certificate/example \
-              --set-string ingress.securityGroupId=sg-0123456789abcdef0 \
-              --set-string ingress.backendSecurityGroupId=sg-0fedcba9876543210 \
-              --set-string auth.userPoolId=us-east-2_ExamplePool \
-              --set-string auth.appClientId=exampleclientid123 \
-              "${extra[@]}"
-          done
-
-      - name: Chart tests (helm on PATH, none skipped)
-        run: |
-          set -o pipefail
-          python -m pytest chart/tests -q -rs | tee "$RUNNER_TEMP/chart-tests.txt"
-          if grep -qi "skipped" "$RUNNER_TEMP/chart-tests.txt"; then
-            echo "::error::Chart tests were skipped: helm is not working on the runner"
-            exit 1
-          fi
-
-      - name: Ruff and mypy on the chart tests
-        run: |
-          ruff check chart/tests
-          ruff format --check chart/tests
-          mypy --config-file pyproject.toml chart/tests
+      - name: Helm lint, chart tests, ruff and mypy
+        run: bash scripts/ci_local.sh chart
 
   image:
     name: Image (build, non-root, dispatcher, health)
@@ -265,7 +123,6 @@ jobs:
     timeout-minutes: 20
     env:
       IMAGE: calculator-ci:${{ github.sha }}
-      DOCKER_BUILDKIT: "1"
     steps:
       - name: Checkout Repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -290,57 +147,36 @@ jobs:
         if: steps.dockerfile.outputs.present == 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Nothing is pushed to a registry from CI; the image stays on the runner. The build downloads the RDS CA
-      # bundle from truststore.pki.rds.amazonaws.com and the four Amazon roots (pinned by SHA-256) from amazontrust.com
-      # into one trust file (/app/db-trust-bundle.pem), built and validated by src/rotation/package_bundle.py.
-      - name: Build the image
-        if: steps.dockerfile.outputs.present == 'true'
-        run: |
-          docker buildx build --load --platform linux/arm64 --build-context rotation=src/rotation             -f src/backend/Dockerfile --tag "$IMAGE" src/backend
+      # Nothing is pushed to a registry from CI; the image stays on the runner.
+      - name: Build the image, run it as non-root and check the dispatcher and /health
+        run: bash scripts/ci_local.sh image
 
-      - name: The image runs as uid 10001 and gid 10001 (non-root)
-        if: steps.dockerfile.outputs.present == 'true'
-        run: |
-          set -euo pipefail
-          ids=$(docker run --rm --platform linux/arm64 --entrypoint id "$IMAGE")
-          echo "Image user: $ids"
-          case "$ids" in
-            uid=10001*gid=10001*) ;;
-            *) echo "::error::The image must run as uid=10001 gid=10001"; exit 1 ;;
-          esac
+  terraform:
+    name: Terraform (format, block pins, validate and mocked tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: The dispatcher refuses unknown commands and an unconfigured worker
-        if: steps.dockerfile.outputs.present == 'true'
-        run: |
-          set -uo pipefail
-          # The runner shell has -e: capture the exit code explicitly so a non-zero code is checked, not fatal
-          rc=0
-          docker run --rm --platform linux/arm64 "$IMAGE" nonsense 2> "$RUNNER_TEMP/unknown.txt" || rc=$?
-          cat "$RUNNER_TEMP/unknown.txt"
-          [ "$rc" -eq 2 ] && grep -q "Usage: calculator" "$RUNNER_TEMP/unknown.txt" || { echo "::error::An unknown command must print the usage and exit 2"; exit 1; }
-          rc=0
-          docker run --rm --platform linux/arm64 "$IMAGE" ingest > "$RUNNER_TEMP/ingest.txt" 2>&1 || rc=$?
-          cat "$RUNNER_TEMP/ingest.txt"
-          [ "$rc" -eq 1 ] && grep -q "Invalid configuration" "$RUNNER_TEMP/ingest.txt" || { echo "::error::ingest without its settings must exit 1 and name the missing configuration"; exit 1; }
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
 
-      # The pod settings of the chart, with fake values: the connection pool opens in the background, so /health
-      # answers without a reachable database or AWS. Read-only root filesystem and one writable /tmp, as in the cluster.
-      - name: The service starts and answers /health
-        if: steps.dockerfile.outputs.present == 'true'
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Install Terragrunt (pinned, checksum verified)
         run: |
           set -euo pipefail
-          docker run --detach --name calculator-add --platform linux/arm64 --read-only --tmpfs /tmp:rw,noexec,nosuid,uid=10001,gid=10001             --publish 8443:8443             --env AWS_REGION=us-east-2 --env ENVIRONMENT=ci             --env ALERTS_TOPIC_ARN=arn:aws:sns:us-east-2:000000000000:example-alerts             --env APP_SECRET_ARN=arn:aws:secretsmanager:us-east-2:000000000000:secret:example-app             --env DB_HOST=db.example.invalid --env DB_NAME=calculator             --env ALLOWED_ORIGIN=https://example.invalid             --env SSL_ROOT_CERT=/app/db-trust-bundle.pem             "$IMAGE" add
-          code=000
-          for _ in $(seq 1 30); do
-            code=$(curl -ksS -o "$RUNNER_TEMP/health.json" -w '%{http_code}' https://localhost:8443/health || true)
-            [ "$code" = "200" ] && break
-            sleep 2
-          done
-          echo "GET /health -> $code"
-          cat "$RUNNER_TEMP/health.json" || true; echo
-          if [ "$code" != "200" ]; then docker logs calculator-add; echo "::error::/health did not answer 200"; exit 1; fi
-          python3 -m json.tool "$RUNNER_TEMP/health.json" > /dev/null
+          curl -fsSL -o "$RUNNER_TEMP/terragrunt_linux_amd64" \
+            "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_amd64"
+          (cd "$RUNNER_TEMP" && echo "${TERRAGRUNT_SHA256}  terragrunt_linux_amd64" | sha256sum -c -)
+          sudo install -m 0755 "$RUNNER_TEMP/terragrunt_linux_amd64" /usr/local/bin/terragrunt
 
-      - name: Stop the container
-        if: ${{ always() && steps.dockerfile.outputs.present == 'true' }}
-        run: docker rm --force calculator-add || true
+      - name: Terraform checks
+        run: bash scripts/ci_local.sh terraform

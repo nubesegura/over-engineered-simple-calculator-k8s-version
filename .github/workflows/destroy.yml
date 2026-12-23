@@ -7,6 +7,9 @@ name: Destroy DEV
 #   2. mode "destroy" needs the repository name typed in "confirm";
 #   3. it runs only from develop with the dev GitHub environment and the dev AWS account;
 #   4. there is no destroy workflow for prod.
+# The tool is the one that owns dev (scripts/iac_owner_guard.py), not a variable. With Terraform the same order holds:
+# the load balancer gone, the registration removed, then the saved destroy plans of the units in reverse order.
+# A secret of a fixed name that is still scheduled for deletion fails the leftover check (run it again in minutes).
 # Order of a destroy: (1) the application is disabled in the configuration repository (`enabled: false`, GitHub App
 # token), so Argo CD prunes it; (2) `cfn_deploy.py destroy` waits until the load balancer and the target groups tagged
 # with this repository are gone (scripts/backend_registry.py wait-gone), removes the API backend registration
@@ -34,6 +37,12 @@ permissions:
 env:
   PYTHON_VERSION: "3.14"
   SAM_CLI_VERSION: "1.158.0"
+  # Terraform path: the units in reverse order, in two halves with renewed credentials
+  TF_DESTROY_FIRST_UNITS: alarms rotation proxytarget storage identity
+  TF_DESTROY_LAST_UNITS: database registry network security
+  TERRAFORM_VERSION: "1.16.2"
+  TERRAGRUNT_VERSION: "1.1.5"
+  TERRAGRUNT_SHA256: "ffc9a19a2eeb5bd9d8dcf8fb7ce3f2a51754a815fecfbdd4aaa35e526dd1d352"
 
 jobs:
   disable-application:
@@ -185,7 +194,7 @@ jobs:
             exit 1
           fi
 
-      # owner=cloudformation|none goes to the step output; terraform, both (exit 3) or unreadable (exit 4) fails.
+      # owner=cloudformation|terraform|none goes to the step output; both (exit 3) or unreadable (exit 4) fails.
       - name: Detect the deployed owner
         id: owner
         run: |
@@ -198,10 +207,6 @@ jobs:
         run: |
           echo "Detected owner of dev: $OWNER."
           echo "Detected owner of dev: **$OWNER**." >> "$GITHUB_STEP_SUMMARY"
-          if [ "$OWNER" = "terraform" ]; then
-            echo "::error::dev is owned by Terraform state, which this repository does not manage."
-            exit 1
-          fi
 
       # Lists the calculator stacks in reverse deploy order with their status, resources, what each would retain and
       # what blocks a delete. Read-only; only the stacks of this repository appear.
@@ -215,6 +220,79 @@ jobs:
         if: ${{ inputs.mode == 'destroy' && steps.owner.outputs.owner == 'cloudformation' }}
         run: python3 scripts/cfn_deploy.py destroy --env dev --mode destroy
 
+      # -- Terraform path ----------------------------------------------------------------------------------------
+      - name: "Terraform: setup"
+        if: steps.owner.outputs.owner == 'terraform'
+        uses: ./.github/actions/setup-iac
+        with:
+          terraform-version: ${{ env.TERRAFORM_VERSION }}
+          terragrunt-version: ${{ env.TERRAGRUNT_VERSION }}
+          terragrunt-sha256: ${{ env.TERRAGRUNT_SHA256 }}
+
+      # Nothing may be destroyed while the load balancer exists: its security groups and network belong to the units.
+      - name: "Terraform: wait for the load balancer to be gone and remove the registration"
+        if: ${{ inputs.mode == 'destroy' && steps.owner.outputs.owner == 'terraform' }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          python3 scripts/backend_registry.py wait-gone --env dev --repo-name "$REPO_NAME" --timeout 1200
+          python3 scripts/backend_registry.py deregister --env dev --context oecalc
+
+      - name: "Terraform: renew the credentials for the first units"
+        if: steps.owner.outputs.owner == 'terraform'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-destroy-dev-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      # Mode plan makes the destroy plans and applies nothing.
+      - name: "Terraform: plan or destroy the first units"
+        if: steps.owner.outputs.owner == 'terraform'
+        uses: ./.github/actions/tf-units
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+        with:
+          units: ${{ env.TF_DESTROY_FIRST_UNITS }}
+          mode: ${{ inputs.mode == 'destroy' && 'destroy' || 'destroy-plan' }}
+
+      - name: "Terraform: renew the credentials for the last units"
+        if: steps.owner.outputs.owner == 'terraform'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-destroy-dev-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: "Terraform: plan or destroy the last units"
+        if: steps.owner.outputs.owner == 'terraform'
+        uses: ./.github/actions/tf-units
+        env:
+          SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
+        with:
+          units: ${{ env.TF_DESTROY_LAST_UNITS }}
+          mode: ${{ inputs.mode == 'destroy' && 'destroy' || 'destroy-plan' }}
+
+      - name: "Terraform: renew the credentials for the final steps"
+        if: ${{ inputs.mode == 'destroy' && steps.owner.outputs.owner == 'terraform' }}
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ secrets.ROLE_ARN }}
+          role-session-name: gha-calculator-destroy-dev-${{ github.run_id }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      # RDS can write the log group of its proxy again after Terraform deleted it. Exact name only.
+      - name: "Terraform: remove the proxy log group"
+        if: ${{ inputs.mode == 'destroy' && steps.owner.outputs.owner == 'terraform' }}
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: python3 scripts/cfn_deploy.py remove-proxy-log-group --env dev
+
       - name: Remove the chart values
         if: ${{ inputs.mode == 'destroy' }}
         env:
@@ -222,7 +300,7 @@ jobs:
         run: python3 scripts/gitops_values.py delete --env dev
 
       - name: Closing notice for the owner
-        if: ${{ inputs.mode == 'destroy' && steps.owner.outputs.owner == 'cloudformation' }}
+        if: ${{ inputs.mode == 'destroy' && steps.owner.outputs.owner != 'none' }}
         run: |
           MSG="The eks backend is deregistered. Run Deploy DEV of over-engineered-simple-calculator-shared-resources (or wait for its daily drift check) so Route 53 drops the weighted record, and set API_WEIGHT_EKS to 0."
           echo "$MSG"

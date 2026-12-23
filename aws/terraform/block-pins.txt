@@ -1,0 +1,4 @@
+# One line per block release used by this repository: <tag> <commit SHA of the tag>. CI fails when a source uses a
+# tag that is not recorded here or whose commit differs.
+v0.9.0 216ec3e7f8d827335ae7b733f4b28f4696f5b5eb
+v0.10.0 17da28781b4ced0880b5da81f5a59e19cf056192
