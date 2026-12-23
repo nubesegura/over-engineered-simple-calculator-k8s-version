@@ -34,7 +34,7 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 
 def test_every_unit_has_its_template() -> None:
     present = {path.stem for path in TEMPLATES.glob("*.yaml")}
-    assert present == set(UNITS)
+    assert present == set(UNITS) | {"history"}  # history is a kept stack, not a unit of the environments
 
 
 @pytest.mark.parametrize("unit", UNITS)
@@ -143,7 +143,7 @@ def test_kms_actions_in_iam_policies_name_a_key_alias(unit: str) -> None:
                 in_account = isinstance(resource_arn, dict) and str(resource_arn.get("Fn::Sub", "")).startswith(
                     "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/"
                 )
-                exact = resource_arn == {"Ref": "DataKeyArn"}
+                exact = resource_arn in ({"Ref": "DataKeyArn"}, {"Ref": "HistoryKeyArn"})
                 assert resource_arn == "*" or in_account or exact, f"{unit}.{name}: a kms grant outside this account"
                 assert "kms:ViaService" in condition.get("StringEquals", {}), f"{unit}.{name}: no ViaService"
                 assert "kms:*" not in actions, f"{unit}.{name}: kms:*"

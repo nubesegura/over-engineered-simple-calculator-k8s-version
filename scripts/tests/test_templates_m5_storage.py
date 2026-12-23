@@ -7,6 +7,7 @@ from typing import Any
 
 import cfn_deploy
 import pytest
+from calc_cfn import default_statements
 from test_templates_m2 import (
     REPO,
     TEMPLATES,
@@ -29,7 +30,7 @@ def props(template: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 def statement(document: dict[str, Any], sid: str) -> dict[str, Any]:
-    (found,) = [s for s in document["Statement"] if s["Sid"] == sid]
+    (found,) = [s for s in default_statements(document["Statement"]) if s["Sid"] == sid]
     result: dict[str, Any] = found
     return result
 
@@ -177,7 +178,7 @@ def test_ingest_role_is_scoped_to_its_queue_prefixes_and_secret(
     storage: dict[str, Any],
 ) -> None:
     document = props(storage, "IngestRolePolicy")["PolicyDocument"]
-    statements = document["Statement"]
+    statements = default_statements(document["Statement"])
     for s in statements:
         assert s["Effect"] == "Allow"
         assert s["Resource"] != "*"
@@ -206,7 +207,7 @@ def test_ingest_role_kms_access_is_by_alias_and_service(
 ) -> None:
     document = props(storage, "IngestRolePolicy")["PolicyDocument"]
     services = set()
-    for s in document["Statement"]:
+    for s in default_statements(document["Statement"]):
         if not any(str(a).startswith("kms:") for a in as_list(s["Action"])):
             continue
         condition = s["Condition"]

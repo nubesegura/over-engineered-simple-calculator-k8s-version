@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 import pytest
+import yaml
 from chart_support import (
     CLIENT_ID,
     DIGEST,
@@ -572,6 +573,44 @@ def test_only_the_history_workload_gets_the_cursor_secret_and_it_is_required(env
         assert "CURSOR_KEY_SECRET_ARN" not in json.dumps(job)
     result = run_helm("template", helm_args(env, drop=("cursor.secretArn",)))
     assert result.returncode != 0 and "cursor.secretArn is required" in result.stderr
+
+
+def test_dynamodb_renders_only_its_own_settings_and_no_database_object() -> None:
+    args = helm_args(
+        "dev",
+        {"app.dataStore": "dynamodb", "app.historyTableName": "tb-useast2-oecalc-example"},
+        drop=("app.appSecretArn", "app.masterSecretArn", "app.dbHost", "app.dbInstanceHost"),
+    )
+    args += ["--set", "network.databaseCidrs=null"]
+    result = run_helm("template", args)
+    assert result.returncode == 0, result.stderr
+    docs = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+    assert "0 chart(s) failed" in run_helm("lint", args).stdout
+    for name, container in containers(docs):
+        names = {e["name"] for e in container["env"]}
+        assert {"DATA_STORE", "HISTORY_TABLE_NAME"} <= names, name
+        assert not [n for n in names if n.startswith("DB_") or n in {"APP_SECRET_ARN", "SSL_ROOT_CERT"}], name
+    assert not of_kind(docs, "Job") and set(policy_map(docs)) == POLICIES - {"migrate-network"}
+    assert "migrate" not in {a["metadata"]["name"] for a in of_kind(docs, "ServiceAccount")}
+    assert "5432" not in json.dumps(of_kind(docs, "NetworkPolicy"))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"app.dataStore": "mysql"}, "must be postgres or dynamodb"),
+        ({"app.dataStore": "dynamodb"}, "app.historyTableName is required"),
+    ],
+)
+def test_bad_data_store_values_stop_the_render(overrides: dict[str, str | bool], message: str) -> None:
+    result = run_helm("template", helm_args("dev", overrides))
+    assert result.returncode != 0 and message in result.stderr
+
+
+def test_prod_refuses_dynamodb() -> None:
+    values: dict[str, str | bool] = {"app.dataStore": "dynamodb", "app.historyTableName": "tb-useast2-oecalc-example"}
+    result = run_helm("template", helm_args("prod", values))
+    assert result.returncode != 0 and "for dev only" in result.stderr
 
 
 def worker(docs: list[Doc]) -> Doc:

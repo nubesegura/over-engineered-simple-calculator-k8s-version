@@ -1,9 +1,29 @@
 {
-  "description": "CloudFormation stacks of this repository in deploy order (application stacks only; the platform stacks are in nubesegura-aws-eks-platform). Read by scripts/cfn_deploy.py and scripts/iac_owner_guard.py. Destroy runs the same list in reverse order. terraformState lists the environments that have a Terraform path (the same unit names). Values of the platform arrive as SSM parameters of the contract /platform/<env>/..., never as exports.",
+  "description": "CloudFormation stacks of this repository in deploy order (application stacks only; the platform stacks are in nubesegura-aws-eks-platform). Read by scripts/cfn_deploy.py and scripts/iac_owner_guard.py. Destroy runs the same list in reverse order. terraformState lists the environments that have a Terraform path (the same unit names). Values of the platform arrive as SSM parameters of the contract /platform/<env>/..., never as exports. keptStacks are stacks that no destroy and no owner check reads (history: deployed after registry when the data store is dynamodb). postgresOnly lists what the removal run of PostgreSQL may delete or modify (cfn_deploy.py remove-postgres), and nothing else.",
   "region": "us-east-2",
   "repository": "over-engineered-simple-calculator-k8s-version",
   "terraformState": {
     "dev": {"bucketParameter": "/addons/org/tfstate/bucket-name", "keyPattern": "{repository}/{env}/{unit}/terraform.tfstate"}
+  },
+  "keptStacks": {
+    "dev": [
+      {"unit": "history", "stack": "stk-useast2-oecalc-eks-history-dev", "template": "aws/templates/history.yaml", "sam": false, "terminationProtection": true}
+    ]
+  },
+  "postgresOnly": {
+    "stacks": ["proxytarget", "rotation"],
+    "remove": {
+      "alarms": ["RdsFreeStorageAlarm", "RdsConnectionsAlarm", "RdsCpuAlarm", "RdsFreeableMemoryAlarm", "ProxyAuthFailuresAlarm", "ProxyDatabaseFailuresAlarm"],
+      "identity": ["MigrateRole", "MigrateRolePolicy", "MigrateAssociation"],
+      "storage": [],
+      "database": ["SubnetGroup", "ParameterGroup", "DbInstanceDev", "AppSecret", "AppSecretPolicy", "MasterSecretPolicy", "ProxyRole", "ProxyRolePolicy", "ProxyLogGroup", "Proxy", "EndpointAddressParameter", "DbNameParameter"]
+    },
+    "modify": {
+      "alarms": [],
+      "identity": ["CalcRolePolicy", "HistoryRolePolicy"],
+      "storage": ["IngestRolePolicy"],
+      "database": ["AppSecretArnParameter", "MasterSecretArnParameter"]
+    }
   },
   "environments": {
     "dev": [

@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 from calculator_core.application.errors import InfrastructureError
@@ -12,6 +13,17 @@ from calculator_core.domain.history import HistoryCursor, is_after_cursor, sort_
 FIXED_ID = UUID("00000000-0000-0000-0000-000000000001")
 FIXED_NOW = datetime(2026, 10, 5, 12, 0, tzinfo=UTC)
 CURSOR_KEY = b"unit-test-cursor-key-0123456789"
+
+
+def history_table(name: str) -> dict[str, Any]:
+    """`create_table` arguments with the keys of the history table."""
+    keys = (("pk", "HASH"), ("sk", "RANGE"))
+    return {
+        "TableName": name,
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [{"AttributeName": key, "AttributeType": "S"} for key, _ in keys],
+        "KeySchema": [{"AttributeName": key, "KeyType": kind} for key, kind in keys],
+    }
 
 
 class FixedClock:

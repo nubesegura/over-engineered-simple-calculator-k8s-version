@@ -3,6 +3,9 @@
 A missing or invalid value stops the start with a message that names the variables (never
 their values). The workload (`add`, `sub`, `mul`, `div`, `history`) comes from the command line.
 
+`DATA_STORE` chooses where calculations live: `postgres` (the default) needs the database
+variables, `dynamodb` needs only `HISTORY_TABLE_NAME`.
+
 Optional tuning variables (integers, with these defaults and inclusive ranges):
 DB_CONNECT_TIMEOUT_SECONDS=3 (1-30), DB_POOL_TIMEOUT_SECONDS=3 (1-30), DB_POOL_MAX_WAITING=20
 (1-1000), ALERT_THROTTLE_SECONDS=300 (0-86400; 0 sends every alert) and, for the ingestion
@@ -18,26 +21,15 @@ BACKEND_NAME = "eks"
 CALCULATION_WORKLOADS = ("add", "sub", "mul", "div")
 HISTORY_WORKLOAD = "history"
 WORKLOADS = (*CALCULATION_WORKLOADS, HISTORY_WORKLOAD)
-_REQUIRED = (
-    "AWS_REGION",
-    "ALERTS_TOPIC_ARN",
-    "APP_SECRET_ARN",
-    "DB_HOST",
-    "DB_NAME",
-    "ALLOWED_ORIGIN",
-    "SSL_ROOT_CERT",
-)
+POSTGRES_STORE = "postgres"
+DYNAMODB_STORE = "dynamodb"
+_REQUIRED = ("AWS_REGION", "ALERTS_TOPIC_ARN", "ALLOWED_ORIGIN")
 INGEST_WORKLOAD = "ingest"
-_INGEST_REQUIRED = (
-    "AWS_REGION",
-    "ALERTS_TOPIC_ARN",
-    "APP_SECRET_ARN",
-    "DB_HOST",
-    "DB_NAME",
-    "SSL_ROOT_CERT",
-    "INGEST_QUEUE_URL",
-    "INGEST_BUCKET",
-)
+_INGEST_REQUIRED = ("AWS_REGION", "ALERTS_TOPIC_ARN", "INGEST_QUEUE_URL", "INGEST_BUCKET")
+_STORE_REQUIRED = {
+    POSTGRES_STORE: ("APP_SECRET_ARN", "DB_HOST", "DB_NAME", "SSL_ROOT_CERT"),
+    DYNAMODB_STORE: ("HISTORY_TABLE_NAME",),
+}
 _DEFAULT_DB_PORT = 5432
 _DEFAULT_LOG_LEVEL = "INFO"
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -74,6 +66,8 @@ class Settings:
     cursor_key_secret_arn: str | None
     database: DatabaseTuning = DatabaseTuning()
     alert_throttle_seconds: int = DEFAULT_ALERT_THROTTLE_SECONDS
+    data_store: str = POSTGRES_STORE
+    history_table_name: str = ""
 
     @property
     def service_name(self) -> str:
@@ -87,7 +81,8 @@ def load_settings(workload: str, env: Mapping[str, str]) -> Settings:
     def value(name: str, default: str = "") -> str:
         return env.get(name, "").strip() or default
 
-    problems = [f"{name} is required" for name in _REQUIRED if not value(name)]
+    store = value("DATA_STORE", POSTGRES_STORE)
+    problems = _missing(value, _REQUIRED, store)
     port = _parse_port(value("DB_PORT"), problems)
     level = value("LOG_LEVEL", _DEFAULT_LOG_LEVEL).upper()
     if level not in _LOG_LEVELS:
@@ -118,6 +113,8 @@ def load_settings(workload: str, env: Mapping[str, str]) -> Settings:
         cursor_key_secret_arn=cursor_secret,
         database=database,
         alert_throttle_seconds=throttle,
+        data_store=store,
+        history_table_name=value("HISTORY_TABLE_NAME"),
     )
 
 
@@ -137,6 +134,8 @@ class IngestSettings:
     database: DatabaseTuning = DatabaseTuning()
     alert_throttle_seconds: int = DEFAULT_ALERT_THROTTLE_SECONDS
     batch_size: int = DEFAULT_INGEST_BATCH_SIZE
+    data_store: str = POSTGRES_STORE
+    history_table_name: str = ""
 
     @property
     def service_name(self) -> str:
@@ -147,7 +146,8 @@ def load_ingest_settings(env: Mapping[str, str]) -> IngestSettings:
     def value(name: str, default: str = "") -> str:
         return env.get(name, "").strip() or default
 
-    problems = [f"{name} is required" for name in _INGEST_REQUIRED if not value(name)]
+    store = value("DATA_STORE", POSTGRES_STORE)
+    problems = _missing(value, _INGEST_REQUIRED, store)
     port = _parse_port(value("DB_PORT"), problems)
     level = value("LOG_LEVEL", _DEFAULT_LOG_LEVEL).upper()
     if level not in _LOG_LEVELS:
@@ -174,7 +174,17 @@ def load_ingest_settings(env: Mapping[str, str]) -> IngestSettings:
         database=database,
         alert_throttle_seconds=throttle,
         batch_size=batch_size,
+        data_store=store,
+        history_table_name=value("HISTORY_TABLE_NAME"),
     )
+
+
+def _missing(value: Callable[[str], str], common: tuple[str, ...], store: str) -> list[str]:
+    required = common + _STORE_REQUIRED.get(store, ())
+    problems = [f"{name} is required" for name in required if not value(name)]
+    if store not in _STORE_REQUIRED:
+        problems.append(f"DATA_STORE must be one of {', '.join(_STORE_REQUIRED)}")
+    return problems
 
 
 def _load_int(

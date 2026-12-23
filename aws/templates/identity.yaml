@@ -55,6 +55,36 @@ Parameters:
   DataKeyArn:
     Type: AWS::SSM::Parameter::Value<String>
     Description: ARN of the data key of this application (SSM name published by the security stack)
+  PostgresPresent:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set by scripts/cfn_deploy.py; false removes the access to the database secrets (removal run, dev)
+  HistoryTablePresent:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Set by scripts/cfn_deploy.py; true when the history table exists (dev on DynamoDB)
+  HistoryKeyArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]{36}$"
+    Description: ARN of the key of the history table (output KeyArn of the history stack), set by scripts/cfn_deploy.py
+
+Conditions:
+  HasPostgres: !Equals [!Ref PostgresPresent, "true"]
+  HasHistoryTable: !Equals [!Ref HistoryTablePresent, "true"]
+  HasHistoryKey: !And [!Condition HasHistoryTable, !Not [!Equals [!Ref HistoryKeyArn, ""]]]
+
+# Prod never leaves PostgreSQL.
+Rules:
+  ProdKeepsPostgres:
+    RuleCondition: !Equals [!Ref EnvType, prod]
+    Assertions:
+      - Assert: !Equals [!Ref PostgresPresent, "true"]
+        AssertDescription: Prod never leaves PostgreSQL
+      - Assert: !Equals [!Ref HistoryTablePresent, "false"]
+        AssertDescription: Prod has no history table
 
 Resources:
   # calc: the four operation services; reads the application secret and publishes alerts
@@ -89,20 +119,26 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Sid: ReadTheApplicationSecret
-            Effect: Allow
-            Action: secretsmanager:GetSecretValue
-            Resource: !Ref AppSecretArn
-          - Sid: DecryptTheSecretThroughSecretsManager
-            Effect: Allow
-            Action: kms:Decrypt
-            Resource: !Ref DataKeyArn
-            Condition:
-              ForAnyValue:StringEquals:
-                kms:ResourceAliases:
-                  - !Ref DataKeyAlias
-              StringEquals:
-                kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+          - !If
+            - HasPostgres
+            - Sid: ReadTheApplicationSecret
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref AppSecretArn
+            - !Ref AWS::NoValue
+          - !If
+            - HasPostgres
+            - Sid: DecryptTheSecretThroughSecretsManager
+              Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Ref DataKeyArn
+              Condition:
+                ForAnyValue:StringEquals:
+                  kms:ResourceAliases:
+                    - !Ref DataKeyAlias
+                StringEquals:
+                  kms:ViaService: !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+            - !Ref AWS::NoValue
           - Sid: PublishToTheAlertsTopic
             Effect: Allow
             Action: sns:Publish
@@ -119,6 +155,26 @@ Resources:
                   - !Ref DataKeyAlias
               StringEquals:
                 kms:ViaService: !Sub "sns.${AWS::Region}.amazonaws.com"
+          - !If
+            - HasHistoryTable
+            - Sid: UseTheHistoryTable
+              Effect: Allow
+              Action: dynamodb:PutItem
+              Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-${RegionCode}-${Context}-eks-history-${EnvType}"
+            - !Ref AWS::NoValue
+          - !If
+            - HasHistoryKey
+            - Sid: DecryptTheHistoryTableThroughDynamoDb
+              Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Ref HistoryKeyArn
+              Condition:
+                ForAnyValue:StringEquals:
+                  kms:ResourceAliases:
+                    - !Sub "alias/kms-${RegionCode}-${Context}-eks-history-${EnvType}"
+                StringEquals:
+                  kms:ViaService: !Sub "dynamodb.${AWS::Region}.amazonaws.com"
+            - !Ref AWS::NoValue
 
   CalcAssociation:
     Type: AWS::EKS::PodIdentityAssociation
@@ -160,10 +216,13 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Sid: ReadTheApplicationSecret
-            Effect: Allow
-            Action: secretsmanager:GetSecretValue
-            Resource: !Ref AppSecretArn
+          - !If
+            - HasPostgres
+            - Sid: ReadTheApplicationSecret
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref AppSecretArn
+            - !Ref AWS::NoValue
           - Sid: ReadTheCursorSecret
             Effect: Allow
             Action: secretsmanager:GetSecretValue
@@ -194,6 +253,26 @@ Resources:
                   - !Ref DataKeyAlias
               StringEquals:
                 kms:ViaService: !Sub "sns.${AWS::Region}.amazonaws.com"
+          - !If
+            - HasHistoryTable
+            - Sid: UseTheHistoryTable
+              Effect: Allow
+              Action: dynamodb:Query
+              Resource: !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/tb-${RegionCode}-${Context}-eks-history-${EnvType}"
+            - !Ref AWS::NoValue
+          - !If
+            - HasHistoryKey
+            - Sid: DecryptTheHistoryTableThroughDynamoDb
+              Effect: Allow
+              Action: kms:Decrypt
+              Resource: !Ref HistoryKeyArn
+              Condition:
+                ForAnyValue:StringEquals:
+                  kms:ResourceAliases:
+                    - !Sub "alias/kms-${RegionCode}-${Context}-eks-history-${EnvType}"
+                StringEquals:
+                  kms:ViaService: !Sub "dynamodb.${AWS::Region}.amazonaws.com"
+            - !Ref AWS::NoValue
 
   HistoryAssociation:
     Type: AWS::EKS::PodIdentityAssociation
@@ -206,6 +285,7 @@ Resources:
   # migrate: the only workload that reads the master secret; it sets the password of the application user from the application secret
   MigrateRole:
     Type: AWS::IAM::Role
+    Condition: HasPostgres
     Properties:
       RoleName: !Sub "iamr-${RegionCode}-${Context}-eks-migrate-${EnvType}"
       AssumeRolePolicyDocument:
@@ -229,6 +309,7 @@ Resources:
 
   MigrateRolePolicy:
     Type: AWS::IAM::RolePolicy
+    Condition: HasPostgres
     Properties:
       PolicyName: !Sub "iamp-${RegionCode}-${Context}-eks-migrate-${EnvType}"
       RoleName: !Ref MigrateRole
@@ -256,6 +337,7 @@ Resources:
 
   MigrateAssociation:
     Type: AWS::EKS::PodIdentityAssociation
+    Condition: HasPostgres
     Properties:
       ClusterName: !Ref ClusterName
       Namespace: !Ref Namespace
@@ -268,4 +350,5 @@ Outputs:
   HistoryRoleArn:
     Value: !GetAtt HistoryRole.Arn
   MigrateRoleArn:
+    Condition: HasPostgres
     Value: !GetAtt MigrateRole.Arn

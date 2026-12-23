@@ -1,4 +1,4 @@
-{{- if .Values.migrate.enabled }}
+{{- if and .Values.migrate.enabled (eq (include "calc.dataStore" .) "postgres") }}
 {{- /*
 Schema migration, once per deployment: the name carries the run id (or the release revision). Connects with the
 master secret directly to the instance; runs with the migrate identity. Argo CD PreSync hook, wave 0, after the

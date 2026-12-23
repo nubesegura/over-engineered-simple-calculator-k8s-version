@@ -23,6 +23,9 @@ Values and where they come from:
   it to the chart as a Helm parameter (owner decision H-2, 2026-12-16);
 * the certificate (`/<context>/<env>/api-certificate-arn`, published by the shared edge) and, in prod, the web ACL
   named by `WafAclParameterName`;
+* the data store (environment variable DATA_STORE: postgres, the default, or dynamodb in dev only): dynamodb adds
+  `app.dataStore` and `app.historyTableName` (output of the history stack), and the values of PostgreSQL are neither
+  read nor kept; postgres publishes what it always did and, in dev, removes those two keys;
 * `app.allowedOrigin` from `WebOrigin` of the parameter file; the Cognito ids from the environment variables
   COGNITO_USER_POOL_ID and COGNITO_APP_CLIENT_ID (GitHub variables, not secrets).
 
@@ -102,8 +105,13 @@ TERRAFORM_OUTPUT_KEYS: dict[str, tuple[str, str]] = {
     "ingest.queueUrl": ("storage", "ingest_queue_url"),
     "ingest.bucketName": ("storage", "ingest_bucket_name"),
 }
+# Chart keys that exist only with one data store
+POSTGRES_KEYS = ("app.appSecretArn", "app.masterSecretArn", "app.dbHost", "app.dbInstanceHost", "app.dbName")
+DYNAMODB_KEYS = ("app.dataStore", "app.historyTableName")
+POSTGRES, DYNAMODB = "postgres", "dynamodb"
 PUBLISHED_KEYS: tuple[str, ...] = (
     *OUTPUT_KEYS,
+    *DYNAMODB_KEYS,
     "app.allowedOrigin",
     "ingress.certificateArn",
     "ingress.securityGroupId",
@@ -165,6 +173,8 @@ def patterns(context: str, region: str = DEFAULT_REGION) -> dict[str, re.Pattern
         "auth.appClientId": r"^[a-z0-9]{20,40}$",
         "ingest.queueUrl": rf"^https://sqs\.{zone}\.amazonaws\.com/[0-9]{{12}}/[A-Za-z0-9_-]*{name}[A-Za-z0-9_-]*$",
         "ingest.bucketName": bucket,
+        "app.dataStore": r"^(dynamodb|postgres)$",
+        "app.historyTableName": rf"^tb-{compact}-{name}-[a-z0-9-]{{1,60}}$",
     }
     return {key: re.compile(value) for key, value in text.items()}
 
@@ -197,6 +207,13 @@ def check_chart_against_contract(source: ValueSource, env: str, chart: Mapping[s
         )
 
 
+def data_store(env: str, environ: Mapping[str, str]) -> str:
+    store = environ.get("DATA_STORE", "").strip() or POSTGRES
+    if store not in (POSTGRES, DYNAMODB) or (store == DYNAMODB and env != "dev"):
+        raise ValuesError("DATA_STORE must be postgres, or dynamodb in dev only")
+    return store
+
+
 def collect_values(
     source: ValueSource,
     *,
@@ -215,6 +232,10 @@ def collect_values(
     rules = patterns(context, region)
     check_chart_against_contract(source, env, chart)
     values: dict[str, str] = {}
+    if data_store(env, environ) == DYNAMODB:
+        keys = {key: value for key, value in keys.items() if key not in POSTGRES_KEYS}
+        keys = {**keys, "app.historyTableName": ("history", "TableName")}
+        values["app.dataStore"] = DYNAMODB
     for key, (unit, output) in keys.items():
         found = source.output(unit, output)
         if not found:
@@ -265,13 +286,17 @@ def publish_values(ssm: Any, env: str, context: str, values: Mapping[str, str], 
         )
         ssm.add_tags_to_resource(ResourceType="Parameter", ResourceId=name, Tags=tag_list)
         written.append(name)
-    _remove_stale_optional_values(ssm, base, values)
+    _remove_stale_values(ssm, env, base, values)
     return written
 
 
-def _remove_stale_optional_values(ssm: Any, base: str, values: Mapping[str, str]) -> None:
-    """An optional value that is no longer configured must not stay behind: the registration would keep applying it."""
-    for key in sorted(OPTIONAL_KEYS - values.keys()):
+def _remove_stale_values(ssm: Any, env: str, base: str, values: Mapping[str, str]) -> None:
+    """A value that is no longer configured, or that belongs to the other data store, must not stay behind: the
+    registration would keep applying it. Prod has one data store, so only its optional values are looked at."""
+    stale = set(OPTIONAL_KEYS)
+    if env == "dev":
+        stale.update(POSTGRES_KEYS if "app.dataStore" in values else DYNAMODB_KEYS)
+    for key in sorted(stale - values.keys()):
         try:
             ssm.delete_parameter(Name=f"{base}/{key}")
         except ssm.exceptions.ParameterNotFound:
@@ -342,7 +367,8 @@ def _error_code(error: Exception) -> str:
 
 
 def stacks_of(env: str) -> dict[str, str]:
-    entries = json.loads(STACKS_FILE.read_text(encoding="utf-8"))["environments"][env]
+    data = json.loads(STACKS_FILE.read_text(encoding="utf-8"))
+    entries = [*data["environments"][env], *data.get("keptStacks", {}).get(env, [])]
     return {entry["unit"]: entry["stack"] for entry in entries}
 
 
@@ -380,6 +406,8 @@ def main(
             chart = yaml.safe_load(CHART_VALUES.read_text(encoding="utf-8"))
             source, keys = active.source, OUTPUT_KEYS
             if args.outputs_dir:
+                if data_store(args.env, env_vars) != POSTGRES:
+                    raise ValuesError("the Terraform path has PostgreSQL only")
                 source, keys = OutputsSource(args.outputs_dir, active.source), TERRAFORM_OUTPUT_KEYS
             values = collect_values(source, env=args.env, config=config, environ=env_vars, chart=chart, keys=keys)
             tags = dict(zip(TAG_KEYS, (env_vars.get(k, "") for k in TAG_ENVIRONMENT_KEYS), strict=True))

@@ -67,6 +67,30 @@ Parameters:
   AlertsTopicArn:
     Type: AWS::SSM::Parameter::Value<String>
     Description: ARN of the alerts topic (SSM name published by the security stack)
+  PostgresPresent:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set by scripts/cfn_deploy.py; false removes the database and proxy alarms (removal run, dev)
+  HistoryTablePresent:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Set by scripts/cfn_deploy.py; true when the history table exists (dev on DynamoDB)
+
+Conditions:
+  HasPostgres: !Equals [!Ref PostgresPresent, "true"]
+  HasHistoryTable: !Equals [!Ref HistoryTablePresent, "true"]
+
+# Prod never leaves PostgreSQL.
+Rules:
+  ProdKeepsPostgres:
+    RuleCondition: !Equals [!Ref EnvType, prod]
+    Assertions:
+      - Assert: !Equals [!Ref PostgresPresent, "true"]
+        AssertDescription: Prod never leaves PostgreSQL
+      - Assert: !Equals [!Ref HistoryTablePresent, "false"]
+        AssertDescription: Prod has no history table
 
 # The five mandatory tags travel as stack tags (CloudFormation copies them to the alarms).
 Resources:
@@ -221,6 +245,7 @@ Resources:
   # ---------------------------------------------------------
   RdsFreeStorageAlarm:
     Type: AWS::CloudWatch::Alarm
+    Condition: HasPostgres
     Properties:
       AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-rds-free-storage-${EnvType}"
       AlarmDescription: "The database is running out of storage"
@@ -241,6 +266,7 @@ Resources:
 
   RdsConnectionsAlarm:
     Type: AWS::CloudWatch::Alarm
+    Condition: HasPostgres
     Properties:
       AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-rds-connections-${EnvType}"
       AlarmDescription: "The database has too many connections"
@@ -261,6 +287,7 @@ Resources:
 
   RdsCpuAlarm:
     Type: AWS::CloudWatch::Alarm
+    Condition: HasPostgres
     Properties:
       AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-rds-cpu-${EnvType}"
       AlarmDescription: "The database CPU is high for 15 minutes"
@@ -281,6 +308,7 @@ Resources:
 
   RdsFreeableMemoryAlarm:
     Type: AWS::CloudWatch::Alarm
+    Condition: HasPostgres
     Properties:
       AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-rds-memory-${EnvType}"
       AlarmDescription: "The database is low on freeable memory"
@@ -301,6 +329,7 @@ Resources:
 
   ProxyAuthFailuresAlarm:
     Type: AWS::CloudWatch::Alarm
+    Condition: HasPostgres
     Properties:
       AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-proxy-auth-errors-${EnvType}"
       AlarmDescription: "Clients failed to authenticate to the database proxy (a rotated credential may not have reached the pods)"
@@ -321,6 +350,7 @@ Resources:
 
   ProxyDatabaseFailuresAlarm:
     Type: AWS::CloudWatch::Alarm
+    Condition: HasPostgres
     Properties:
       AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-proxy-db-errors-${EnvType}"
       AlarmDescription: "The database proxy failed to open connections to the database"
@@ -378,5 +408,48 @@ Resources:
       Dimensions:
         - Name: QueueName
           Value: !Sub "sqs-${RegionCode}-${Context}-eks-ingest-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  # ---------------------------------------------------------
+  # History table (dev on DynamoDB)
+  # ---------------------------------------------------------
+  HistoryReadThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasHistoryTable
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-history-read-throttles-${EnvType}"
+      AlarmDescription: "The history table throttled read requests (5 minutes)"
+      Namespace: AWS/DynamoDB
+      MetricName: ReadThrottleEvents
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: TableName
+          Value: !Sub "tb-${RegionCode}-${Context}-eks-history-${EnvType}"
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  HistoryWriteThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasHistoryTable
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-history-write-throttles-${EnvType}"
+      AlarmDescription: "The history table throttled write requests (5 minutes)"
+      Namespace: AWS/DynamoDB
+      MetricName: WriteThrottleEvents
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: TableName
+          Value: !Sub "tb-${RegionCode}-${Context}-eks-history-${EnvType}"
       AlarmActions:
         - !Ref AlertsTopicArn

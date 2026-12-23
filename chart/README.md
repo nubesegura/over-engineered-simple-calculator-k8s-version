@@ -12,6 +12,10 @@ helm template calculator chart -f chart/values-dev.yaml --namespace calculator \
   --set-string auth.userPoolId=... --set-string auth.appClientId=...
 ```
 
+With `--set-string app.dataStore=dynamodb --set-string app.historyTableName=...` (default: `postgres`), the four
+`app.*Secret*` and `app.db*Host` values and `network.databaseCidrs` are not needed, and no migration object or port 5432
+rule is rendered.
+
 Prod also needs `ingress.wafAclArn` (the render stops without it). Tests: `python -m pytest chart/tests -q`
 (render tests are skipped when `helm` is not on PATH).
 

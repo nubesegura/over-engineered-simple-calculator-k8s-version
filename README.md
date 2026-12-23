@@ -39,3 +39,14 @@ commit SHA; AWS access is OIDC only.
 Deploy DEV takes a `mode` input (`deploy` or `review-only`). The GitHub variable `IAC_TOOL` of `dev` picks the tool:
 unset or `cloudformation`, or `terraform` (`aws/terraform/`); `prod` uses CloudFormation only. Destroy DEV uses the tool that
 owns `dev`.
+
+### Data store
+
+The GitHub variable `DATA_STORE` of `dev` picks where the history is stored: unset or `postgres` (default), or `dynamodb`. DynamoDB is
+only for `dev` with CloudFormation; `prod` and Terraform use PostgreSQL. The switch has not been run in `dev` yet.
+
+- Deploy DEV with `dynamodb` adds the `history` stack (table and its key). It never removes PostgreSQL. The pods change only after the
+  platform workflow `register-app` runs; history is not copied from one store to the other.
+- Destroy DEV has a `scope` input: `environment` (default) removes the calculator stacks of dev; `unused-store` removes only PostgreSQL
+  while dev runs on DynamoDB, and loses its history. Both start in `plan` mode.
+- The `history` stack is kept on purpose by Destroy DEV, and the next deployment uses it again.

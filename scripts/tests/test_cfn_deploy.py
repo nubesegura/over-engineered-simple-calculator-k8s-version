@@ -148,6 +148,7 @@ class World:
         self.resources: dict[str, list[dict[str, Any]]] = {}
         self.templates: dict[str, dict[str, Any]] = {}
         self.protected: set[str] = set()
+        self.parameters: dict[str, dict[str, str]] = {}
         self.delete_fails: set[str] = set()
         self.created: list[dict[str, Any]] = []
         cli.on("cloudformation describe-stacks", self.describe_stacks)
@@ -175,9 +176,11 @@ class World:
         if stack not in self.statuses:
             return Reply(returncode=254, stderr=f"Stack with id {stack} does not exist")
         outputs = [{"OutputKey": k, "OutputValue": v} for k, v in self.outputs.get(stack, {}).items()]
+        live = [{"ParameterKey": k, "ParameterValue": v} for k, v in self.parameters.get(stack, {}).items()]
         body = {
             "Stacks": [
                 {
+                    "Parameters": live,
                     "StackStatus": self.statuses[stack],
                     "Outputs": outputs,
                     "EnableTerminationProtection": stack in self.protected,
@@ -1238,3 +1241,209 @@ def test_the_terraform_destroy_removes_only_the_proxy_log_group(repo: Path, cli:
     assert not cli.called("cloudformation delete-stack")
     with pytest.raises(SystemExit):
         deploy.main(["remove-proxy-log-group", "--env", "prod"])
+
+
+# --------------------------------------------------------------------------- the two data stores (spec 005)
+UNITS_THROUGH_STORAGE = ["security", "network", "registry", "database", "rotation", "identity", "storage"]
+KEY_ARN = "history-key-arn"
+
+
+def deployed_dev(cli: FakeCli, *units: str, removed: bool = False) -> World:
+    world = World(cli, {stack_name(unit): "UPDATE_COMPLETE" for unit in units})
+    world.outputs[stack_name("history")] = {"KeyArn": KEY_ARN, "TableName": "tb"}  # seen once the stack exists
+    if removed:
+        world.parameters[stack_name("database")] = {"PostgresPresent": "false"}
+    return world
+
+
+def sent(world: World, unit: str, parameter: str) -> str | None:
+    (created,) = [c for c in world.created if c["stack"] == stack_name(unit)]
+    values = {p["ParameterKey"]: p.get("ParameterValue") for p in created["parameters"]}
+    return values.get(parameter)
+
+
+def units_of(world: World) -> list[str]:
+    return [c["stack"].removeprefix("stk-useast2-oecalc-eks-").removesuffix("-dev") for c in world.created]
+
+
+@pytest.fixture
+def real_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The templates and parameter files of this repository; only AWS and SAM are faked."""
+    monkeypatch.setenv("SUPPORT_EMAIL", "owner@example.invalid")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+
+@pytest.mark.parametrize(
+    ("store", "live", "removed", "units", "postgres", "history"),
+    [
+        (None, UNITS_THROUGH_STORAGE, False, UNITS_THROUGH_STORAGE, "true", "false"),
+        ("dynamodb", UNITS_THROUGH_STORAGE, False,
+         ["security", "network", "registry", "history", "database", "identity", "storage"], "true", "true"),
+        ("dynamodb", ["database", "history"], True,
+         ["security", "network", "registry", "history", "database", "identity", "storage"], "false", "true"),
+        ("postgres", ["database", "history"], True, UNITS_THROUGH_STORAGE, "true", "true"),
+    ],
+)  # fmt: skip
+def test_each_store_deploys_its_stacks_and_never_takes_postgres_away_by_itself(
+    cli: FakeCli, real_repo: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    store: str | None, live: list[str], removed: bool, units: list[str], postgres: str, history: str,
+) -> None:  # fmt: skip
+    if store:
+        monkeypatch.setenv("DATA_STORE", store)
+    world = deployed_dev(cli, *live, removed=removed)
+    world.log_groups = ["/aws/rds/proxy/rdsp-useast2-oecalc-eks-dev"]
+    assert deploy.main(deploy_args("dev", "--through", "storage")) == 0
+    assert units_of(world) == units
+    for unit in ("database", "identity", "storage"):
+        assert sent(world, unit, "PostgresPresent") == postgres, unit
+    assert sent(world, "identity", "HistoryTablePresent") == history
+    assert sent(world, "identity", "HistoryKeyArn") == (KEY_ARN if history == "true" else None)
+    # only the return to PostgreSQL frees the name of the proxy log group (review finding M3)
+    assert bool(cli.called("logs delete-log-group")) is (removed and store == "postgres")
+    out = capsys.readouterr().out
+    assert f"Data store of this run: {store or 'postgres'}" in out and "only after `register-app`" in out
+
+
+def test_review_only_after_the_removal_skips_rotation(
+    cli: FakeCli, real_repo: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = deployed_dev(cli, *[u for u in UNITS_THROUGH_STORAGE if u != "rotation"], removed=True)
+    assert deploy.main(deploy_args("dev", "--through", "storage", "--dry-run")) == 0
+    out = capsys.readouterr().out
+    assert "rotation" not in units_of(world) and "not evaluated: PostgreSQL does not exist yet" in out
+
+
+def test_a_failed_create_counts_as_no_stack_and_a_failed_update_stops(cli: FakeCli, real_repo: None) -> None:
+    World(cli, {stack_name("database"): "ROLLBACK_COMPLETE", stack_name("history"): "ROLLBACK_COMPLETE"})
+    declared: dict[str, str | None] = {"PostgresPresent": "true", "HistoryTablePresent": "false"}
+    assert deploy.store_parameters("dev", declared, "dynamodb", True)["PostgresPresent"] == "false"
+    assert deploy.store_parameters("dev", declared, "postgres", False)["HistoryTablePresent"] == "false"
+    World(cli, {stack_name("database"): "UPDATE_ROLLBACK_FAILED"})
+    with pytest.raises(deploy.DeployError, match="investigate"):
+        deploy.store_parameters("dev", declared, "dynamodb", False)
+
+
+def test_prod_and_unknown_stores_are_refused_and_prod_reads_nothing_more(
+    cli: FakeCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert deploy.store_parameters("prod", {"PostgresPresent": None}, "postgres", False) == {} and not cli.calls
+    for env, value in (("prod", "dynamodb"), ("dev", "mysql")):
+        monkeypatch.setenv("DATA_STORE", value)
+        with pytest.raises(deploy.DeployError, match="DATA_STORE"):
+            deploy.data_store(env)
+
+
+class Removal:
+    """A dev that runs on DynamoDB with PostgreSQL still alive."""
+
+    def __init__(self, cli: FakeCli, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DATA_STORE", "dynamodb")
+        self.world = deployed_dev(cli, *UNITS_THROUGH_STORAGE, "history", "proxytarget", "alarms")
+        self.world.parameters[stack_name("identity")] = {"HistoryTablePresent": "true"}
+        self.world.parameters[stack_name("alarms")] = dict.fromkeys(
+            ["LoadBalancerDimension", *(f"TargetGroup{name}" for name in ("Add", "Sub", "Mul", "Div", "History"))], "x"
+        )
+        self.connections: list[float] | None = [0.0] * 15
+        self.left: set[str] = set()
+        cli.on("rds describe-db-proxies", self.proxies)
+        cli.on("cloudwatch get-metric-statistics", lambda _a: {
+            "Datapoints": [{"Maximum": value} for value in self.connections or []]})  # fmt: skip
+        for command in deploy.POSTGRES_RESOURCES:
+            if "describe-db-proxies" not in command[0]:
+                cli.on(command[0].rsplit(" ", 1)[0], self.gone)
+        cli.on("cloudformation describe-change-set", self.change_set)
+        self.targets: Reply = Reply({"Targets": [{"RdsResourceId": "db"}]})
+        cli.on("rds describe-db-proxy-targets", lambda _a: self.targets)
+        self.extra: list[dict[str, Any]] = []
+
+    def proxies(self, _args: list[str]) -> Reply:
+        updated = any(c["stack"] == stack_name("database") for c in self.world.created)  # which removes the proxy
+        if self.connections is not None and not updated:
+            return Reply({})
+        return Reply(returncode=254, stderr="DBProxyNotFoundFault")
+
+    def gone(self, args: list[str]) -> Reply:
+        return Reply({}) if args[2] in self.left else Reply(returncode=254, stderr="SomethingNotFound NoSuchEntity")
+
+    def change_set(self, args: list[str]) -> dict[str, Any]:
+        unit = self.world.last_stack.removeprefix("stk-useast2-oecalc-eks-").removesuffix("-dev")
+        lists = json.loads(deploy.STACKS_FILE.read_text("utf-8"))["postgresOnly"]
+        changes = [
+            {"ResourceChange": {"Action": action, "LogicalResourceId": name, "ResourceType": "AWS::X::Y",
+                                "Replacement": "False"}}
+            for action, key in (("Remove", "remove"), ("Modify", "modify"))
+            for name in lists[key][unit]
+        ]  # fmt: skip
+        return {"Status": "CREATE_COMPLETE", "Changes": changes + self.extra}
+
+
+def remove(*extra: str, confirmed: str = "true") -> int:
+    command = ["remove-postgres", "--env", "dev", "--mode", "destroy", "--store-test-passed", confirmed]
+    return deploy.main([*command, *extra])
+
+
+def test_the_removal_runs_the_steps_of_the_design_in_order_and_a_rerun_without_proxy_ends_well(
+    cli: FakeCli, real_repo: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    removal = Removal(cli, monkeypatch)
+    assert deploy.main(["remove-postgres", "--env", "dev", "--mode", "plan"]) == 0 and not removal.world.created
+    assert remove() == 0
+    assert units_of(removal.world) == ["alarms", "identity", "storage", "database"]
+    deleted = [c[c.index("--stack-name") + 1] for c in cli.called("cloudformation delete-stack")]
+    assert deleted == [stack_name("proxytarget"), stack_name("rotation")]
+    alarms = removal.world.created[0]["parameters"]
+    assert {"ParameterKey": "LoadBalancerDimension", "UsePreviousValue": True} in alarms
+    assert sent(removal.world, "database", "PostgresPresent") == "false"
+    removal.connections = None
+    removal.world.created.clear()
+    assert remove("--stage", "consumers") == 0 and remove("--stage", "database") == 0
+
+
+@pytest.mark.parametrize(
+    ("reason", "why"),
+    [("store", "DATA_STORE"), ("test", "store test"), ("clients", "clients"), ("few", "too little data"),
+     ("outside", "not in the removal list"), ("table", "history table"), ("survivor", "still there")],
+)  # fmt: skip
+def test_the_removal_refuses_or_fails(
+    cli: FakeCli, real_repo: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    reason: str, why: str,
+) -> None:  # fmt: skip
+    removal = Removal(cli, monkeypatch)
+    if reason == "store":
+        monkeypatch.setenv("DATA_STORE", "postgres")
+    removal.connections = {"clients": [0.0] * 14 + [5.0], "few": [0.0] * 9}.get(reason, [0.0] * 15)
+    if reason == "outside":
+        removal.extra = [change("Remove", "AWS::DynamoDB::Table")]
+    if reason == "table":
+        removal.world.parameters[stack_name("identity")] = {}
+    if reason == "survivor":
+        removal.left = {"describe-db-parameter-groups"}
+    assert remove(confirmed="false" if reason == "test" else "true") == 1
+    assert why in capsys.readouterr().out
+    if reason != "survivor":
+        assert not cli.called("cloudformation execute-change-set") and not cli.called("cloudformation delete-stack")
+
+
+def test_a_rerun_after_the_proxy_target_is_gone_needs_no_metric(
+    cli: FakeCli, real_repo: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    removal = Removal(cli, monkeypatch)
+    removal.connections = []  # a proxy without targets publishes nothing
+    removal.targets = Reply({"Targets": []})
+    assert remove("--stage", "consumers") == 0
+
+
+def test_an_unreadable_target_list_never_opens_the_connection_gate(
+    cli: FakeCli, real_repo: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    removal = Removal(cli, monkeypatch)
+    removal.targets = Reply(returncode=254, stderr="DBProxyTargetGroupNotFoundFault")
+    assert remove() == 1 and not removal.world.created and not cli.called("cloudformation delete-stack")
+
+
+def test_a_failed_delete_of_a_postgres_stack_is_deleted_again(
+    cli: FakeCli, real_repo: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    removal = Removal(cli, monkeypatch)
+    removal.world.statuses[stack_name("rotation")] = "DELETE_FAILED"
+    assert remove("--stage", "consumers") == 0 and stack_name("rotation") not in removal.world.statuses

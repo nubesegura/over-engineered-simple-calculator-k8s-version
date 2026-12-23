@@ -16,6 +16,8 @@ the other applications have their own checks and are never listed here.
    values `/<context>/<env>/gitops-values/` and the values the stacks publish under `/<context>-eks/<env>/`), all by
    the naming convention of this project (<context> and eks in the name, -<env> suffix).
 3. Known and expected residues are labelled, not hidden: KMS keys pending deletion and secrets scheduled for deletion.
+4. Kept on purpose (data store DynamoDB), exactly three: the history stack, its table by name and the key behind its
+   alias. They are never left over, but the run fails when the table exists and that key is not Enabled.
 
 A secret of a fixed name (app, cursor) that is scheduled for deletion keeps its name reserved, so it counts as left
 over. With --secret-names only those two names are checked (before the first Terraform apply): exit 0 both free, 1 one
@@ -170,6 +172,27 @@ def is_stale(arn: str, profile: str | None, region: str) -> bool:
     return False
 
 
+def kept_history(a: argparse.Namespace, listed: set[str]) -> tuple[set[str], list[Row]]:
+    """ARNs of the three kept items among the listed ones, and what is wrong with them. Nothing is called when
+    neither the history stack nor its table is listed."""
+    base = f"{a.region.replace('-', '')}-{a.context}-eks-history-{a.env}"
+    stack = f":stack/stk-{base}/"
+    table = f":table/tb-{base}"
+    kept = {arn for arn in listed if (":cloudformation:" in arn and stack in arn) or arn.endswith(table)}
+    if not kept:
+        return kept, []
+    try:
+        key = aws(["kms", "describe-key", "--key-id", f"alias/kms-{base}"], a.profile, a.region)["KeyMetadata"]
+    except RuntimeError as exc:
+        if not _not_found(exc):
+            raise
+        key = {"Arn": "", "KeyState": "missing"}
+    if key["KeyState"] == "Enabled":
+        return kept | {key["Arn"]}, []
+    broken = any(arn.endswith(table) for arn in kept)
+    return kept, [("history key", f"alias/kms-{base} is {key['KeyState']}")] if broken else []
+
+
 def short(arn: str) -> str:
     parts = arn.split(":", 5)
     return f"{parts[2]}:{parts[5]}" if len(parts) > 5 else arn
@@ -208,7 +231,7 @@ def check_secret_names(a: argparse.Namespace) -> int:
     return 0
 
 
-def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], list[str]]:
+def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], list[str], list[Row]]:
     suffix = f"-{a.env}"
     left: list[Row] = []  # unexpected
     expected: list[Row] = []  # known residues
@@ -241,7 +264,9 @@ def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], lis
     )
     listed = {item["ResourceARN"] for item in tagged.get("ResourceTagMappingList", [])}
     listed |= {item["ResourceARN"] for item in balancers.get("ResourceTagMappingList", [])}
-    for arn in sorted(listed):
+    kept, problems = kept_history(a, listed)
+    left.extend(problems)
+    for arn in sorted(listed - kept):
         if ":kms:" in arn and ":key/" in arn:
             state = aws(["kms", "describe-key", "--key-id", arn], a.profile, a.region)["KeyMetadata"]["KeyState"]
             (expected if state == RESIDUE_KMS_STATE else left).append(("kms key", f"{short(arn)} ({state})"))
@@ -310,7 +335,7 @@ def collect(a: argparse.Namespace) -> tuple[list[Row], list[Row], list[Row], lis
         ("ssm parameters", parameters),
     ):
         optional(name, fn)
-    return left, expected, stale, skipped
+    return left, expected, stale, skipped, [("history", short(arn)) for arn in sorted(kept)]
 
 
 def show(line: str) -> None:
@@ -324,11 +349,13 @@ def print_report(
     expected: list[Row],
     stale: list[Row],
     skipped: list[str],
+    kept: list[Row],
 ) -> None:
     show(f"Post-destroy check: repo-name={a.repo_name} env={a.env} (read-only)")
     for title, rows in (
         ("LEFT OVER", left),
         ("Expected residues (not an error)", expected),
+        *([("Kept on purpose", kept)] if kept else []),
         ("Tombstones already gone (not an error; the tag index keeps them for a while)", stale),
     ):
         show(f"\n{title}: {len(rows)}")
@@ -364,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         return check_secret_names(a)
     try:
         for attempt in range(1, max(a.retries, 1) + 1):
-            left, expected, stale, skipped = collect(a)
+            left, expected, stale, skipped, kept = collect(a)
             if not left or attempt == a.retries:
                 break
             print(f"pass {attempt}: {len(left)} left, waiting {a.wait}s", flush=True)
@@ -372,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError) as exc:
         print(f"cannot complete the check: {exc}")
         return 2
-    print_report(a, left, expected, stale, skipped)
+    print_report(a, left, expected, stale, skipped, kept)
     if left:
         return 1
     return 3 if skipped else 0

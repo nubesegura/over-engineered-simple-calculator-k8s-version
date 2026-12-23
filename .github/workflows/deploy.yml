@@ -19,6 +19,9 @@ name: Deploy
 # Variables of the GitHub environment (names only): AWS_REGION, COGNITO_USER_POOL_ID,
 # COGNITO_APP_CLIENT_ID, GITOPS_APP_ID, CONFIG_REPOSITORY. Secrets: ROLE_ARN, AWS_ACCOUNT_ID, SUPPORT_EMAIL,
 # GITOPS_APP_PRIVATE_KEY (the last one only for the recording job).
+# DATA_STORE (GitHub variable): unset or postgres (the steps above), or dynamodb, dev with CloudFormation only: the
+# kept stack history is deployed, rotation and proxytarget are not run, and the chart values are those of DynamoDB.
+# A deployment never removes PostgreSQL: that is the unused-store scope of Destroy DEV.
 # The callers pass the secrets one by one (declared under workflow_call.secrets, never `secrets: inherit`); each job
 # sets `environment:` from the input, so GitHub resolves those names from that environment's secrets.
 on:
@@ -80,6 +83,7 @@ jobs:
     env:
       ENVIRONMENT: ${{ inputs.environment }}
       IAC_TOOL: ${{ vars.IAC_TOOL || 'cloudformation' }}
+      DATA_STORE: ${{ vars.DATA_STORE || 'postgres' }}
     outputs:
       image_digest: ${{ steps.image.outputs.image_digest }}
       source_commit: ${{ steps.source.outputs.source_commit }}
@@ -92,6 +96,10 @@ jobs:
           # The value of the variable is never printed.
           if [ "$IAC_TOOL" != "cloudformation" ] && [ "$IAC_TOOL:$TARGET" != "terraform:dev" ]; then
             echo "::error::Unsupported value for the IAC_TOOL variable. Use cloudformation (default), or terraform for dev only."
+            exit 1
+          fi
+          if [ "${DATA_STORE:-postgres}" != "postgres" ] && [ "$DATA_STORE:$TARGET:$IAC_TOOL" != "dynamodb:dev:cloudformation" ]; then
+            echo "::error::Unsupported value for the DATA_STORE variable. Use postgres (default), or dynamodb for dev with CloudFormation only."
             exit 1
           fi
           case "$TARGET" in
@@ -493,6 +501,7 @@ jobs:
     env:
       ENVIRONMENT: ${{ inputs.environment }}
       IAC_TOOL: ${{ vars.IAC_TOOL || 'cloudformation' }}
+      DATA_STORE: ${{ vars.DATA_STORE || 'postgres' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -612,7 +621,7 @@ jobs:
       # Only now: the Ingress exists after the PreSync migrate hook succeeded, so the application database user
       # exists and the proxy target can become available (CloudFormation waits up to 20 minutes for it).
       - name: Deploy the proxy target stack
-        if: ${{ env.IAC_TOOL == 'cloudformation' }}
+        if: ${{ env.IAC_TOOL == 'cloudformation' && env.DATA_STORE == 'postgres' }}
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
         run: python scripts/cfn_deploy.py deploy --env "$ENVIRONMENT" --github-environment "$ENVIRONMENT" --only "$PROXY_UNIT"

@@ -28,7 +28,8 @@ POLICY_KEYS = ("Condition", "DeletionPolicy", "UpdateReplacePolicy")
 def test_prod_copy_is_retained_and_dev_copy_is_deletable(template: str, dev: str, prod: str) -> None:
     resources = load_cfn(template)["Resources"]
     for name, condition, policy in ((dev, "IsDev", "Delete"), (prod, "IsProd", "Retain")):
-        assert resources[name]["Condition"] == condition
+        # the dev application secret also goes with PostgreSQL (spec 005)
+        assert resources[name]["Condition"] == ("PostgresDev" if name == "AppSecret" else condition)
         assert resources[name]["DeletionPolicy"] == policy
         assert resources[name]["UpdateReplacePolicy"] == policy
 

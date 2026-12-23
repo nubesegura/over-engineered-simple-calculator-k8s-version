@@ -311,3 +311,10 @@ def test_run_aws_returns_cli_errors_as_results(monkeypatch: pytest.MonkeyPatch) 
     result = guard.run_aws(["sts", "get-caller-identity"], "us-east-2", "profile")
     assert result.returncode == 255
     assert "no aws" in result.stderr
+
+
+def test_the_kept_history_stack_alone_gives_no_owner(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeAws(stacks={"stk-useast2-oecalc-eks-history-dev": "UPDATE_COMPLETE"})
+    assert run_detect(monkeypatch, fake, REPO / "aws" / "templates" / "stacks.json", capsys) == (0, "owner=none\n")

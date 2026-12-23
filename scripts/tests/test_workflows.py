@@ -265,7 +265,7 @@ def test_destroy_order_is_application_then_calculator_stacks_then_values_then_th
 
 def test_the_application_is_disabled_only_in_destroy_mode_and_the_plan_still_runs() -> None:
     jobs = load("destroy.yml")["jobs"]
-    assert jobs["disable-application"]["if"] == "${{ inputs.mode == 'destroy' }}"
+    assert jobs["disable-application"]["if"] == "${{ inputs.mode == 'destroy' && inputs.scope != 'unused-store' }}"
     assert "always()" in jobs["destroy"]["if"] and "skipped" in jobs["destroy"]["if"]
 
 
@@ -405,3 +405,30 @@ def test_no_job_reads_a_secret_without_a_github_environment(name: str) -> None:
     if name == "deploy.yml":
         for job in load(name)["jobs"].values():
             assert job["environment"] == "${{ inputs.environment }}"
+
+
+# --------------------------------------------------------------------------- the two data stores (spec 005)
+def test_the_data_store_is_checked_first_and_the_postgres_stacks_run_only_with_postgres() -> None:
+    jobs = load("deploy.yml")["jobs"]
+    for name in ("deploy", "status-calculator"):
+        assert jobs[name]["env"]["DATA_STORE"] == "${{ vars.DATA_STORE || 'postgres' }}", name
+    first = steps(jobs["deploy"])[0]["run"]
+    assert '"$DATA_STORE:$TARGET:$IAC_TOOL" != "dynamodb:dev:cloudformation"' in first
+    proxy = steps(jobs["status-calculator"])[step_index(jobs["status-calculator"], '--only "$PROXY_UNIT"')]
+    assert "env.DATA_STORE == 'postgres'" in proxy["if"]
+
+
+def test_the_removal_scope_never_disables_the_application_and_renews_before_the_database() -> None:
+    destroy = load("destroy.yml")
+    inputs = triggers(destroy)["workflow_dispatch"]["inputs"]
+    assert inputs["scope"]["default"] == "environment" and inputs["store_test_passed"]["default"] is False
+    jobs = destroy["jobs"]
+    for name in ("disable-application", "destroy"):
+        assert "inputs.scope != 'unused-store'" in jobs[name]["if"], name
+    removal = jobs["remove-unused-store"]
+    assert removal["if"] == "${{ inputs.scope == 'unused-store' }}" and removal["environment"] == "dev"
+    first = step_index(removal, "--stage consumers")
+    assert step_index(removal, "iac_owner_guard.py check") < first < step_index(removal, "Renew AWS")
+    assert step_index(removal, "Renew AWS") < step_index(removal, "--stage database")
+    commands = "".join(step.get("run", "") for step in steps(removal))
+    assert "aws-sam-cli" not in commands and "package_rotation" not in commands  # no stack of the removal is SAM

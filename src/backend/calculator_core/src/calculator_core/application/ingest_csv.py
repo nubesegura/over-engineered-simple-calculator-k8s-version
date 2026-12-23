@@ -3,8 +3,8 @@
 Business outcomes (valid file, rejected file, invalid rows) are returned or reported; only an
 infrastructure failure raises, so the caller leaves the queue message for a retry. Saving is
 idempotent (the id derives from the row content), hence a retry never duplicates a row. Valid
-rows are saved in batches, one transaction per batch: a failure in a later batch leaves the file
-in `incoming/` and the retry skips the rows that were already stored.
+rows are saved in batches: a failure can leave part of them stored, the file stays in `incoming/`
+and the retry skips the rows that were already stored.
 """
 
 import csv

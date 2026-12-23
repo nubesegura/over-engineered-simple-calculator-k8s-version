@@ -69,11 +69,21 @@ Parameters:
   ProxySecurityGroupId:
     Type: AWS::SSM::Parameter::Value<String>
     Description: Proxy security group id (SSM name published by the network stack)
+  PostgresPresent:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Set by scripts/cfn_deploy.py, never by a parameter file. false (dev on DynamoDB, after the removal run) keeps
+      only the cursor secret, its policy and the three SSM parameters that other stacks read.
 
 Conditions:
   IsProd: !Equals [!Ref EnvType, prod]
   IsDev: !Equals [!Ref EnvType, dev]
+  # Always true in prod: prod never leaves PostgreSQL
+  HasPostgres: !Or [!Equals [!Ref EnvType, prod], !Equals [!Ref PostgresPresent, "true"]]
   ExportLogs: !Equals [!Ref EnableDbLogExports, "true"]
+  PostgresDev: !And [!Condition HasPostgres, !Condition IsDev]
 
 # Production safeguards cannot be switched off by a wrong parameter file: the deployment is refused.
 Rules:
@@ -88,10 +98,13 @@ Rules:
         AssertDescription: Engine log export is required in prod
       - Assert: !Not [!Contains [["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"], !Ref DbBackupRetentionDays]]
         AssertDescription: Prod backup retention must be at least 15 days
+      - Assert: !Equals [!Ref PostgresPresent, "true"]
+        AssertDescription: Prod never leaves PostgreSQL
 
 Resources:
   SubnetGroup:
     Type: AWS::RDS::DBSubnetGroup
+    Condition: HasPostgres
     Properties:
       DBSubnetGroupName: !Sub "dbsg-${RegionCode}-${Context}-eks-${EnvType}"
       DBSubnetGroupDescription: Private subnets of both zones for the calculator database
@@ -101,6 +114,7 @@ Resources:
 
   ParameterGroup:
     Type: AWS::RDS::DBParameterGroup
+    Condition: HasPostgres
     Properties:
       DBParameterGroupName: !Sub "dbpg-${RegionCode}-${Context}-eks-${EnvType}"
       Family: postgres17
@@ -178,7 +192,7 @@ Resources:
 
   DbInstanceDev:
     Type: AWS::RDS::DBInstance
-    Condition: IsDev
+    Condition: PostgresDev
     Metadata:
       cfn-lint:
         config:
@@ -229,7 +243,7 @@ Resources:
   # retained, the dev copy is deletable. Keep both copies identical apart from the Condition and the policies.
   AppSecret:
     Type: AWS::SecretsManager::Secret
-    Condition: IsDev
+    Condition: PostgresDev
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
@@ -260,6 +274,7 @@ Resources:
   # Every secret has a resource policy that refuses non-TLS access (SCRT-06, SCRT-07).
   AppSecretPolicy:
     Type: AWS::SecretsManager::ResourcePolicy
+    Condition: HasPostgres
     Properties:
       SecretId: !If [IsProd, !Ref AppSecretProd, !Ref AppSecret]
       BlockPublicPolicy: true
@@ -328,6 +343,7 @@ Resources:
 
   MasterSecretPolicy:
     Type: AWS::SecretsManager::ResourcePolicy
+    Condition: HasPostgres
     Properties:
       SecretId: !If [IsProd, !GetAtt DbInstanceProd.MasterUserSecret.SecretArn, !GetAtt DbInstanceDev.MasterUserSecret.SecretArn]
       BlockPublicPolicy: true
@@ -349,6 +365,7 @@ Resources:
   # ---------------------------------------------------------
   ProxyRole:
     Type: AWS::IAM::Role
+    Condition: HasPostgres
     Properties:
       RoleName: !Sub "iamr-${RegionCode}-${Context}-eks-proxy-${EnvType}"
       AssumeRolePolicyDocument:
@@ -364,6 +381,7 @@ Resources:
 
   ProxyRolePolicy:
     Type: AWS::IAM::RolePolicy
+    Condition: HasPostgres
     Properties:
       PolicyName: !Sub "iamp-${RegionCode}-${Context}-eks-proxy-${EnvType}"
       RoleName: !Ref ProxyRole
@@ -392,6 +410,7 @@ Resources:
   # CloudWatch Logs already covers every log group of the account and Region.
   ProxyLogGroup:
     Type: AWS::Logs::LogGroup
+    Condition: HasPostgres
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
@@ -401,6 +420,7 @@ Resources:
 
   Proxy:
     Type: AWS::RDS::DBProxy
+    Condition: HasPostgres
     DependsOn: [ProxyRolePolicy, ProxyLogGroup]
     Properties:
       DBProxyName: !Sub "rdsp-${RegionCode}-${Context}-eks-${EnvType}"
@@ -432,7 +452,8 @@ Resources:
       Type: String
       Tier: Standard
       Description: ARN of the application secret; read by the other stacks of the calculator as a stack parameter
-      Value: !If [IsProd, !Ref AppSecretProd, !Ref AppSecret]
+      # "none" without PostgreSQL: CloudFormation resolves the parameter even where a condition leaves it unused
+      Value: !If [HasPostgres, !If [IsProd, !Ref AppSecretProd, !Ref AppSecret], none]
 
   MasterSecretArnParameter:
     Type: AWS::SSM::Parameter
@@ -441,7 +462,10 @@ Resources:
       Type: String
       Tier: Standard
       Description: ARN of the master secret managed by RDS; read by the other stacks of the calculator as a stack parameter
-      Value: !If [IsProd, !GetAtt DbInstanceProd.MasterUserSecret.SecretArn, !GetAtt DbInstanceDev.MasterUserSecret.SecretArn]
+      Value: !If
+        - HasPostgres
+        - !If [IsProd, !GetAtt DbInstanceProd.MasterUserSecret.SecretArn, !GetAtt DbInstanceDev.MasterUserSecret.SecretArn]
+        - none
 
   CursorSecretArnParameter:
     Type: AWS::SSM::Parameter
@@ -454,6 +478,7 @@ Resources:
 
   EndpointAddressParameter:
     Type: AWS::SSM::Parameter
+    Condition: HasPostgres
     Properties:
       Name: !Sub "/${Context}-eks/${EnvType}/database/endpoint-address"
       Type: String
@@ -463,6 +488,7 @@ Resources:
 
   DbNameParameter:
     Type: AWS::SSM::Parameter
+    Condition: HasPostgres
     Properties:
       Name: !Sub "/${Context}-eks/${EnvType}/database/db-name"
       Type: String
@@ -472,26 +498,35 @@ Resources:
 
 Outputs:
   ProxyEndpoint:
+    Condition: HasPostgres
     Description: Endpoint of the RDS Proxy (what the pods connect to)
     Value: !GetAtt Proxy.Endpoint
   ProxyName:
+    Condition: HasPostgres
     Value: !Ref Proxy
   EndpointAddress:
+    Condition: HasPostgres
     Description: DNS name of the database instance (migration job and rotation function only)
     Value: !If [IsProd, !GetAtt DbInstanceProd.Endpoint.Address, !GetAtt DbInstanceDev.Endpoint.Address]
   Port:
+    Condition: HasPostgres
     Value: !If [IsProd, !GetAtt DbInstanceProd.Endpoint.Port, !GetAtt DbInstanceDev.Endpoint.Port]
   DbName:
+    Condition: HasPostgres
     Value: !Ref DbName
   AppUsername:
+    Condition: HasPostgres
     Value: !Ref AppUsername
   AppSecretArn:
+    Condition: HasPostgres
     Value: !If [IsProd, !Ref AppSecretProd, !Ref AppSecret]
   CursorSecretArn:
     Description: ARN of the history cursor key secret
     Value: !If [IsProd, !Ref CursorSecretProd, !Ref CursorSecret]
   MasterSecretArn:
+    Condition: HasPostgres
     Description: ARN of the master secret created and managed by RDS
     Value: !If [IsProd, !GetAtt DbInstanceProd.MasterUserSecret.SecretArn, !GetAtt DbInstanceDev.MasterUserSecret.SecretArn]
   InstanceIdentifier:
+    Condition: HasPostgres
     Value: !If [IsProd, !Ref DbInstanceProd, !Ref DbInstanceDev]
