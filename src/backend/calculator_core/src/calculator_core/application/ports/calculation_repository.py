@@ -16,10 +16,11 @@ class CalculationRepository(Protocol):
         """
 
     def save_many(self, calculations: Sequence[Calculation]) -> int:
-        """Persist a batch in ONE transaction, with the idempotency of `save`.
+        """Persist a batch with the idempotency of `save`.
 
-        Returns how many rows were new. Either the whole batch is stored or the call raises
-        `InfrastructureError` and nothing of the batch is stored.
+        Returns how many rows were new. It raises `InfrastructureError` unless every row is
+        stored; after an error part of the batch may be stored, and repeating the call
+        completes it. A store may promise more (PostgreSQL stores all of the batch or none).
         """
 
     def list_page(self, limit: int, after: HistoryCursor | None) -> list[Calculation]:

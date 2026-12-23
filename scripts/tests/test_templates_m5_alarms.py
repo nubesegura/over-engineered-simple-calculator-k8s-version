@@ -24,7 +24,8 @@ def alarm_resources(template: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def test_every_alarm_notifies_the_alerts_topic_and_follows_the_naming(alarms: dict[str, Any]) -> None:
     found = alarm_resources(alarms)
-    assert len(found) == 15  # nodes in service, build failures and the reminder are the platform's (its alarms stack)
+    # 15 and, on DynamoDB, 2 of the history table. Nodes, build failures and the reminder are the platform's
+    assert len(found) == 17
     names = set()
     for logical, props in found.items():
         (action,) = props["AlarmActions"]
@@ -87,6 +88,7 @@ def test_dimensions_and_thresholds_are_parameters_and_the_values_are_in_both_env
     for env in ENVS:
         values = env_parameters(env)
         thresholds = set(parameters) - discovered - {"EnvType", "Context", "RegionCode"}
+        thresholds -= {"PostgresPresent", "HistoryTablePresent"}  # set by cfn_deploy.py, never by a file
         assert thresholds <= set(values), (env, thresholds - set(values))
 
 

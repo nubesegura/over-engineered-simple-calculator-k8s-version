@@ -23,6 +23,13 @@ Commands:
                                                         remove the backend registration, delete the stacks of this
                                                         repository in reverse order (the platform is never touched)
     params   --env dev --unit security                  print the parameters a stack would receive
+    remove-postgres --env dev --mode plan|destroy       DATA_STORE=dynamodb only: remove what only PostgreSQL uses
+                                                        (stacks.json postgresOnly); --stage splits the long run
+
+The environment variable DATA_STORE (postgres, the default, or dynamodb in dev only) picks the data store. With
+dynamodb the kept stack history is deployed after registry, rotation and proxytarget are left alone and nothing is
+ever removed. The store parameters of the templates (PostgresPresent, HistoryTablePresent, HistoryKeyArn) are set
+here, never in a parameter file.
 
 Parameter values come from aws/parameters/<env>.json (the only place with environment values). SUPPORT_EMAIL
 fills SupportEmail, and CFN_PARAM_<Name> overrides any parameter (values that live in GitHub). The five
@@ -47,6 +54,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +99,13 @@ SHARED_RESOURCES_LINE = (
 )
 
 
+POSTGRES, DYNAMODB = "postgres", "dynamodb"
+POSTGRES_UNITS = ("proxytarget", "rotation")  # whole stacks that only PostgreSQL uses, in the order they are deleted
+# A dry run before the history table exists: a well-formed ARN that no change set ever executes
+PLACEHOLDER_KEY_ARN = "arn:aws:kms:us-east-2:000000000000:key/00000000-0000-0000-0000-000000000000"
+ABSENT_STATES = ("ROLLBACK_COMPLETE", "DELETE_COMPLETE", "REVIEW_IN_PROGRESS")  # complete or empty: no resources
+
+
 class DeployError(Exception):
     """A stack could not be deployed or checked safely."""
 
@@ -125,6 +140,31 @@ def load_stacks(env: str) -> list[dict[str, Any]]:
     data = json.loads(STACKS_FILE.read_text(encoding="utf-8"))
     entries: list[dict[str, Any]] = data["environments"][env]
     return entries
+
+
+def kept_stacks(env: str) -> list[dict[str, Any]]:
+    """Stacks that no destroy and no owner check reads (stacks.json keptStacks)."""
+    data = json.loads(STACKS_FILE.read_text(encoding="utf-8"))
+    entries: list[dict[str, Any]] = data.get("keptStacks", {}).get(env, [])
+    return entries
+
+
+def data_store(env: str) -> str:
+    store = os.environ.get("DATA_STORE", "").strip() or POSTGRES
+    if store not in (POSTGRES, DYNAMODB):
+        raise DeployError(f"DATA_STORE must be {POSTGRES} or {DYNAMODB}")
+    if store == DYNAMODB and env != "dev":
+        raise DeployError(f"DATA_STORE {DYNAMODB} is for dev only")
+    return store
+
+
+def deploy_entries(env: str, store: str) -> list[dict[str, Any]]:
+    """The stacks of the environment; with DynamoDB the kept stacks come right after registry."""
+    entries = load_stacks(env)
+    if store != DYNAMODB:
+        return entries
+    after = next((i + 1 for i, entry in enumerate(entries) if entry["unit"] == "registry"), len(entries))
+    return entries[:after] + kept_stacks(env) + entries[after:]
 
 
 def limit_stacks(entries: list[dict[str, Any]], through: str | None, only: str | None = None) -> list[dict[str, Any]]:
@@ -201,7 +241,11 @@ def template_parameters(template: Path) -> dict[str, str | None]:
     return names
 
 
-def stack_parameters(env: str, template: Path) -> list[dict[str, str]]:
+def stack_parameters(
+    env: str, template: Path, store: dict[str, str] | None = None, previous: tuple[str, ...] = ()
+) -> list[dict[str, Any]]:
+    """Parameters of a change set. `store` wins over every other source; a parameter without a value that the live
+    stack has (`previous`) keeps it (UsePreviousValue)."""
     config = load_parameters(env)
     values: dict[str, str] = {k: str(v) for k, v in config["Parameters"].items()}
     for parameter, variable in ENV_OVERRIDES.items():
@@ -212,11 +256,14 @@ def stack_parameters(env: str, template: Path) -> list[dict[str, str]]:
         if variable.upper().startswith(PARAMETER_PREFIX) and len(variable) > len(PARAMETER_PREFIX):
             name = variable[len(PARAMETER_PREFIX) :]
             values[declared.get(name.lower(), name)] = value  # Windows upper-cases variable names
-    result: list[dict[str, str]] = []
+    values.update(store or {})
+    result: list[dict[str, Any]] = []
     missing: list[str] = []
     for name, default in template_parameters(template).items():
         if name in values:
             result.append({"ParameterKey": name, "ParameterValue": values[name]})
+        elif name in previous:
+            result.append({"ParameterKey": name, "UsePreviousValue": True})
         elif default is None:
             missing.append(name)
     if missing:
@@ -256,6 +303,63 @@ def stack_status(stack: str) -> str | None:
             return None
         raise DeployError(f"cannot describe stack {stack}: {completed.stderr.strip()}")
     return str(json.loads(completed.stdout)["Stacks"][0]["StackStatus"])
+
+
+def live_stack(env: str, unit: str) -> dict[str, Any] | None:
+    """The deployed stack of a unit, or None when it holds no resources. A failed or running stack is an error:
+    reading it as absent could take access away."""
+    entry = next((e for e in [*load_stacks(env), *kept_stacks(env)] if e["unit"] == unit), None)
+    if entry is None:
+        return None
+    command = ["aws", "cloudformation", "describe-stacks", "--stack-name", entry["stack"], "--output", "json"]
+    completed = run(command, check=False)
+    if completed.returncode != 0:
+        if "does not exist" in completed.stderr:
+            return None
+        raise DeployError(f"cannot describe stack {entry['stack']}: {completed.stderr.strip()}")
+    data: dict[str, Any] = json.loads(completed.stdout)["Stacks"][0]
+    status = str(data["StackStatus"])
+    if status in ABSENT_STATES:
+        return None
+    if not status.endswith("_COMPLETE"):
+        raise DeployError(f"stack {entry['stack']} is in {status}: investigate it (read-only) before deploying again")
+    return data
+
+
+def live_parameters(data: dict[str, Any] | None) -> dict[str, str]:
+    return {p["ParameterKey"]: p.get("ParameterValue", "") for p in (data or {}).get("Parameters", [])}
+
+
+def postgres_removed(env: str) -> bool:
+    """True when the live database stack was left without PostgreSQL by the removal run."""
+    return live_parameters(live_stack(env, "database")).get("PostgresPresent") == "false"
+
+
+def postgres_alive(env: str) -> bool:
+    database = live_stack(env, "database")
+    return database is not None and live_parameters(database).get("PostgresPresent", "true") == "true"
+
+
+def store_parameters(env: str, declared: dict[str, str | None], store: str, dry_run: bool) -> dict[str, str]:
+    """Values of the store parameters a template declares (dev only: prod keeps the template defaults).
+
+    An ordinary deploy never removes: PostgresPresent is false only when the live database stack already is, or
+    when there is none, and the history table stays granted while its stack exists."""
+    values: dict[str, str] = {}
+    if env != "dev":
+        return values
+    if "PostgresPresent" in declared:
+        values["PostgresPresent"] = "true" if store == POSTGRES or postgres_alive(env) else "false"
+    if "HistoryTablePresent" in declared:
+        history = live_stack(env, "history")
+        present = history is not None or store == DYNAMODB
+        values["HistoryTablePresent"] = "true" if present else "false"
+        if present and "HistoryKeyArn" in declared:
+            outputs = {o["OutputKey"]: o["OutputValue"] for o in (history or {}).get("Outputs", [])}
+            if "KeyArn" not in outputs and not dry_run:
+                raise DeployError("the history stack has no output KeyArn: it must be deployed first")
+            values["HistoryKeyArn"] = outputs.get("KeyArn", PLACEHOLDER_KEY_ARN)
+    return values
 
 
 def stack_outputs(stack: str) -> dict[str, str]:
@@ -381,7 +485,7 @@ def create_change_set(
     name: str,
     change_set_type: str,
     template: Path,
-    parameters: list[dict[str, str]],
+    parameters: list[dict[str, Any]],
     tags: list[dict[str, str]],
     preflight: PreflightPass,
 ) -> None:
@@ -441,6 +545,7 @@ def deploy_stack(
     preflight: PreflightPass,
     *,
     dry_run: bool = False,
+    store: str = POSTGRES,
 ) -> bool:
     """Deploy one stack; returns True when the stack existed (an update). With dry_run nothing is executed."""
     stack = entry["stack"]
@@ -463,7 +568,8 @@ def deploy_stack(
     change_set_type = "CREATE" if status in (None, "REVIEW_IN_PROGRESS") else "UPDATE"
     existed = change_set_type == "UPDATE"
     template = prepare_template(env, entry)
-    parameters = stack_parameters(env, REPO_ROOT / entry["template"])
+    declared = template_parameters(REPO_ROOT / entry["template"])
+    parameters = stack_parameters(env, REPO_ROOT / entry["template"], store_parameters(env, declared, store, dry_run))
     tags = [{"Key": k, "Value": v} for k, v in load_parameters(env)["Tags"].items()]
     name = change_set_name(run_id, attempt, entry["unit"])
     create_change_set(env, stack, name, change_set_type, template, parameters, tags, preflight)
@@ -500,7 +606,7 @@ def deploy_stack(
     if dry_run:
         print("::endgroup::")
         return existed
-    if env == "prod":
+    if env == "prod" or entry.get("terminationProtection"):
         run(
             [
                 "aws",
@@ -529,6 +635,25 @@ def summary_lines(env: str, outputs: dict[str, dict[str, str]]) -> list[str]:
         lines.append(f"- `{stack}`")
         lines.extend(f"  - {key}: {value}" for key, value in sorted(values.items()))
     lines.extend(["", "What the owner does next:", f"- {SHARED_RESOURCES_LINE}"])
+    return lines
+
+
+def store_summary_lines(env: str, store: str, dry_run: bool) -> list[str]:
+    alive = True
+    if env == "dev" and store == DYNAMODB:
+        alive = postgres_alive(env)
+    elif env == "dev" and dry_run:
+        alive = not postgres_removed(env)
+    lines = [
+        "",
+        f"- Data store of this run: {store}",
+        f"- PostgreSQL still alive: {'yes' if alive else 'no'}",
+        "- The pods change only after `register-app`. The switch is done when the store test passes.",
+    ]
+    if dry_run and store == POSTGRES and not alive:
+        lines.append("- Not evaluated: rotation and the 6 database and proxy alarms (PostgreSQL does not exist yet)")
+    if dry_run and store == DYNAMODB and live_stack(env, "history") is None:
+        lines.append("- Not evaluated: the 2 throttle alarms of the history table (it does not exist yet)")
     return lines
 
 
@@ -562,18 +687,29 @@ def command_deploy(args: argparse.Namespace, reader: ParameterReader | None = No
     if args.only and args.through:
         raise DeployError("use --through or --only, not both")
     config = load_parameters(args.env)  # fails before any change set when the file belongs to another environment
+    store = data_store(args.env)
     preflight = run_preflight(args.env, args.github_environment, reader)
     run_id = os.environ.get("GITHUB_RUN_ID", str(int(time.time())))
     attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
     outputs: dict[str, dict[str, str]] = {}
     pending_create = False  # dry run: an earlier stack does not exist, so later ones cannot be fully evaluated
-    for entry in limit_stacks(load_stacks(args.env), args.through, args.only):
+    for entry in limit_stacks(deploy_entries(args.env, store), args.through, args.only):
+        if store == DYNAMODB and entry["unit"] in POSTGRES_UNITS:
+            print(f"{entry['stack']}: skipped (the data store is {DYNAMODB})")
+            continue
+        if store == POSTGRES and args.env == "dev":
+            # Return to PostgreSQL after a removal run
+            if entry["unit"] == "database" and not args.dry_run and postgres_removed(args.env):
+                remove_proxy_log_group(config, args.env)  # RDS may have written it again: the name must be free
+            if entry["unit"] == "rotation" and args.dry_run and postgres_removed(args.env):
+                print(f"{entry['stack']}: not evaluated: PostgreSQL does not exist yet")
+                continue
         if not unit_enabled(entry, config):
             print(f"{entry['stack']}: skipped ({entry['onlyIf']['parameter']} is not {entry['onlyIf']['equals']})")
             continue
         if args.dry_run:
             try:
-                existed = deploy_stack(args.env, entry, run_id, attempt, preflight, dry_run=True)
+                existed = deploy_stack(args.env, entry, run_id, attempt, preflight, dry_run=True, store=store)
             except DeployError as exc:
                 if not pending_create or isinstance(exc, ContractRefused) or not is_missing_dependency(exc):
                     raise
@@ -584,13 +720,19 @@ def command_deploy(args: argparse.Namespace, reader: ParameterReader | None = No
                 continue
             pending_create = pending_create or not existed
             continue
-        deploy_stack(args.env, entry, run_id, attempt, preflight)
+        deploy_stack(args.env, entry, run_id, attempt, preflight, store=store)
         outputs[entry["stack"]] = stack_outputs(entry["stack"])
     if args.dry_run:
         print("Dry run finished: every evaluated change set passed the guard. Nothing was executed.")
-        write_step_summary([f"### Dry run of {args.env}", "", "Every evaluated change set passed the guard."])
+        lines = [f"### Dry run of {args.env}", "", "Every evaluated change set passed the guard."]
+        if not args.only:
+            lines += store_summary_lines(args.env, store, True)
+            print_redacted(lines)
+        write_step_summary(lines)
         return 0
     summary = summary_lines(args.env, outputs)
+    if not args.only:
+        summary += store_summary_lines(args.env, store, False)
     print_redacted(summary)
     write_step_summary(summary)
     return 0
@@ -832,6 +974,7 @@ def destroy_plan_lines(config: dict[str, Any], env: str) -> list[str]:
         f"- SSM parameters removed: the dns-name and hosted-zone-id of the API backend registration of {env}",
         "- Only the stacks of aws/templates/stacks.json are touched; the platform, its cluster, network, Argo CD "
         "and every other application stay as they are",
+        "- Kept on purpose: history (table and its key), when the data store was ever DynamoDB",
     ]
 
 
@@ -918,6 +1061,162 @@ def command_destroy(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Removal of PostgreSQL (dev on DynamoDB)
+# ---------------------------------------------------------------------------
+# Stage -> change sets, in order; POSTGRES_UNITS are deleted after "consumers". Two stages: a session lasts one hour
+REMOVAL_STAGES = {"consumers": ("alarms", "identity", "storage"), "database": ("database",)}
+CONNECTION_MINUTES, CONNECTION_POINTS = 15, 10
+SURVIVOR_ATTEMPTS, SURVIVOR_WAIT_SECONDS = 20, 30  # a secret deleted without recovery takes minutes to disappear
+GONE = ("NotFound", "NoSuchEntity")
+# What the removal must not leave: read call and fixed name (<b> is <region>-<context>-eks)
+POSTGRES_RESOURCES = (
+    ("rds describe-db-instances --db-instance-identifier", "rds-<b>-"),
+    ("rds describe-db-proxies --db-proxy-name", "rdsp-<b>-"),
+    ("secretsmanager describe-secret --secret-id", "sm-<b>-app-"),
+    ("lambda get-function --function-name", "fnc-<b>-db-rotation-"),
+    ("iam get-role --role-name", "iamr-<b>-migrate-"),
+    ("rds describe-db-subnet-groups --db-subnet-group-name", "dbsg-<b>-"),
+    ("rds describe-db-parameter-groups --db-parameter-group-name", "dbpg-<b>-"),
+)
+
+
+def postgres_names(config: dict[str, Any], env: str) -> list[list[str]]:
+    base = f"{config['Parameters']['RegionCode']}-{config['Parameters']['Context']}-eks"
+    return [[*call.split(), name.replace("<b>", base) + env] for call, name in POSTGRES_RESOURCES]
+
+
+def proxy_connections(config: dict[str, Any], env: str) -> list[float] | None:
+    """Client connections of the proxy, one maximum per minute. None (nothing to wait for) when there is no proxy or
+    it answers that it has no target; a proxy without targets may publish no metric at all."""
+    call = postgres_names(config, env)[1]
+    missing = ("DBProxyNotFoundFault",)  # only this code: every other error stops the run
+    if read_unless_gone(call, missing) is None:
+        return None
+    targets = read_unless_gone(["rds", "describe-db-proxy-targets", "--db-proxy-name", call[-1]], missing)
+    if targets is None or targets.get("Targets") == []:
+        return None
+    end = datetime.now(UTC)
+    data = aws_json(
+        ["cloudwatch", "get-metric-statistics", "--namespace", "AWS/RDS", "--metric-name", "ClientConnections"]
+        + ["--dimensions", f"Name=ProxyName,Value={call[-1]}", "--period", "60", "--statistics", "Maximum"]
+        + ["--start-time", (end - timedelta(minutes=CONNECTION_MINUTES)).isoformat(), "--end-time", end.isoformat()]
+    )
+    return [float(point["Maximum"]) for point in data.get("Datapoints", [])]
+
+
+def check_removal(page: dict[str, Any], env: str, unit: str) -> None:
+    """Only the listed removals and modifications; what remains still passes the guard of every deployment."""
+    lists, kept = json.loads(STACKS_FILE.read_text(encoding="utf-8"))["postgresOnly"], []
+    for change in page["Changes"]:
+        detail = change.get("ResourceChange", {})
+        action, name = detail.get("Action"), detail.get("LogicalResourceId")
+        if action == "Modify" and name in lists["modify"][unit]:
+            kept.append(change)
+        elif not (action == "Remove" and name in lists["remove"][unit]):
+            raise ContractRefused(f"{unit}: {action} of {name} is not in the removal list; nothing was executed")
+    contract_check_change_set({**page, "Changes": kept}, env)
+
+
+def remove_from_stack(env: str, unit: str, preflight: PreflightPass) -> None:
+    entry, data = find_entry(env, unit), live_stack(env, unit)
+    stack = entry["stack"]
+    if data is None:
+        print(f"{stack}: not deployed, nothing to remove")
+        return
+    template = REPO_ROOT / entry["template"]
+    store = store_parameters(env, template_parameters(template), DYNAMODB, False) | {"PostgresPresent": "false"}
+    parameters = stack_parameters(env, template, store, previous=tuple(live_parameters(data)))  # live ALB dimensions
+    tags = [{"Key": k, "Value": v} for k, v in load_parameters(env)["Tags"].items()]
+    run_id = os.environ.get("GITHUB_RUN_ID", str(int(time.time())))
+    name = change_set_name(run_id, os.environ.get("GITHUB_RUN_ATTEMPT", "1"), f"remove-{unit}")
+    create_change_set(env, stack, name, "UPDATE", template, parameters, tags, preflight)
+    page = wait_change_set(stack, name)
+    if page is None:
+        print(f"{stack}: no changes (already done)")
+        return
+    for change in page["Changes"]:
+        d = change.get("ResourceChange", {})
+        print(f"  {d.get('Action'):<7} {d.get('ResourceType'):<45} {d.get('LogicalResourceId')}")
+    check_removal(page, env, unit)
+    run(["aws", "cloudformation", "execute-change-set", "--stack-name", stack, "--change-set-name", name])
+    wait_stack(stack, ("UPDATE_COMPLETE",))
+    print(f"{stack}: update complete")
+
+
+def check_survivors(config: dict[str, Any], env: str) -> None:
+    """By name: CloudFormation can forget a resource it could not delete and still end in UPDATE_COMPLETE."""
+    log_group = proxy_log_group_name(config, env)
+    for attempt in range(1, SURVIVOR_ATTEMPTS + 1):
+        left = [call[-1] for call in postgres_names(config, env) if read_unless_gone(call, GONE) is not None]
+        found = aws_json(["logs", "describe-log-groups", "--log-group-name-prefix", log_group])
+        if any(group.get("logGroupName") == log_group for group in found.get("logGroups", [])):
+            left.append(f"log group {log_group}")
+        if not left:
+            print("Nothing of PostgreSQL is left")
+            return
+        if attempt < SURVIVOR_ATTEMPTS:
+            time.sleep(SURVIVOR_WAIT_SECONDS)
+    raise DeployError(f"still there after the removal (delete by hand, owner's go-ahead): {'; '.join(left)}")
+
+
+def removal_plan_lines(env: str, points: list[float] | None) -> list[str]:
+    lists = json.loads(STACKS_FILE.read_text(encoding="utf-8"))["postgresOnly"]
+    lines = ["### Removal of PostgreSQL (data store DynamoDB)", ""]
+    for unit in (*REMOVAL_STAGES["consumers"], *POSTGRES_UNITS, *REMOVAL_STAGES["database"]):
+        stack = find_entry(env, unit)["stack"]
+        if unit in POSTGRES_UNITS:  # deleted whole, also after a failed delete: the same check as the destroy
+            text = "not deployed" if stack_status(stack) is None else "the whole stack is deleted"
+        elif live_stack(env, unit) is None:
+            text = "not deployed"
+        else:
+            present = {r["LogicalResourceId"] for r in stack_resources(stack)}
+            remove = [name for name in lists["remove"][unit] if name in present]
+            text = f"removes {', '.join(remove) or 'nothing'}; modifies {', '.join(lists['modify'][unit]) or 'nothing'}"
+        lines.append(f"- `{stack}`: {text}")
+    found = (
+        "no proxy with a target" if points is None else f"maximum {max(points, default=0):.0f} in {len(points)} points"
+    )
+    lines.append(f"- Client connections of the proxy, last {CONNECTION_MINUTES} minutes: {found}")
+    return [*lines, "- No snapshot: the PostgreSQL history is lost. Kept: the cursor secret and the history table"]
+
+
+def command_remove_postgres(args: argparse.Namespace) -> int:
+    config = load_parameters(args.env)
+    if data_store(args.env) != DYNAMODB:
+        raise DeployError(f"refused: the removal needs DATA_STORE {DYNAMODB}")
+    if live_parameters(live_stack(args.env, "identity")).get("HistoryTablePresent") != "true":
+        raise DeployError("refused: the last deployment did not give the pods access to the history table")
+    points = proxy_connections(config, args.env)
+    if args.mode != "destroy":
+        lines = removal_plan_lines(args.env, points)
+        print("\n".join(lines))
+        write_step_summary(lines)
+        print("Nothing was deleted (mode plan).")
+        return 0
+    if args.store_test_passed != "true":
+        raise DeployError("refused: confirm that the store test passed (input store_test_passed)")
+    # The gate belongs to the first stage; without a proxy a rerun goes on to what is left
+    if args.stage != "database" and points is not None and (len(points) < CONNECTION_POINTS or max(points) > 0):
+        found = f"maximum {max(points, default=0):.0f}, {len(points)} of {CONNECTION_POINTS} data points"
+        raise DeployError(f"refused: the proxy has clients or too little data ({found})")
+    preflight = run_preflight(args.env, args.env)
+    for stage, units in REMOVAL_STAGES.items():
+        if args.stage not in ("all", stage):
+            continue
+        for unit in units:
+            remove_from_stack(args.env, unit, preflight)
+        if stage == "consumers":
+            for unit in POSTGRES_UNITS:
+                entry = find_entry(args.env, unit)
+                if stack_status(entry["stack"]) is not None:  # DELETE_FAILED is deleted again, as in the destroy
+                    destroy_stack(entry, config["Parameters"]["Context"])
+        else:
+            remove_proxy_log_group(config, args.env)
+            check_survivors(config, args.env)
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # Read-only helpers
 # ---------------------------------------------------------------------------
 def find_entry(env: str, unit: str) -> dict[str, Any]:
@@ -986,6 +1285,12 @@ def build_parser() -> argparse.ArgumentParser:
     destroy.add_argument("--env", required=True, choices=["dev"])
     destroy.add_argument("--mode", required=True, choices=["plan", "destroy"])
     destroy.set_defaults(handler=command_destroy)
+    removal = sub.add_parser("remove-postgres")
+    removal.add_argument("--env", required=True, choices=["dev"])
+    removal.add_argument("--mode", required=True, choices=["plan", "destroy"])
+    removal.add_argument("--stage", choices=["all", *REMOVAL_STAGES], default="all")
+    removal.add_argument("--store-test-passed", choices=["true", "false"], default="false")
+    removal.set_defaults(handler=command_remove_postgres)
     log_group = sub.add_parser("remove-proxy-log-group")
     log_group.add_argument("--env", required=True, choices=["dev"])
     log_group.set_defaults(handler=command_remove_proxy_log_group)

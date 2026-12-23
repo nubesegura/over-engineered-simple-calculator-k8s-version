@@ -28,6 +28,7 @@ itself and are not filtered by the agent.
     - protocol: TCP
       port: 53
 {{- else if eq $rule "database" }}
+{{- if eq (include "calc.dataStore" $root) "postgres" }}
 - to:
     {{- range $root.Values.network.databaseCidrs }}
     - ipBlock:
@@ -36,6 +37,7 @@ itself and are not filtered by the agent.
   ports:
     - protocol: TCP
       port: {{ $root.Values.network.databasePort }}
+{{- end }}
 {{- else if eq $rule "aws" }}
 - to:
     - ipBlock:
@@ -60,7 +62,9 @@ itself and are not filtered by the agent.
 {{- $ns := include "calc.namespace" . }}
 {{- $_ := required "network.vpcCidr is required" .Values.network.vpcCidr }}
 {{- $albCidrs := required "network.albCidrs is required (CIDRs of the public subnets where the load balancer nodes live)" .Values.network.albCidrs }}
+{{- if eq (include "calc.dataStore" .) "postgres" }}
 {{- $_ := required "network.databaseCidrs is required (CIDRs of the private subnets of the proxy and the instance)" .Values.network.databaseCidrs }}
+{{- end }}
 {{- $targets := dict }}
 {{- range $name, $w := .Values.workloads }}{{- $_ := set $targets $name (dict "kind" $w.kind "egress" $w.egress) }}{{- end }}
 apiVersion: networking.k8s.io/v1

@@ -39,6 +39,8 @@ def test_both_environments_deploy_the_same_template_file_per_unit() -> None:
 def test_templates_folder_holds_no_environment_specific_copy() -> None:
     used = {value.split("/")[-1] for value in stack_templates()["dev"].values()}
     on_disk = {p.name for p in TEMPLATES.iterdir() if p.suffix in {".yaml", ".yml", ".json"}}
+    kept = json.loads((TEMPLATES / "stacks.json").read_text(encoding="utf-8"))["keptStacks"]["dev"]
+    used |= {entry["template"].split("/")[-1] for entry in kept}
     assert on_disk - used == {"stacks.json"}  # nothing like network-prod.yaml next to the shared files
 
 

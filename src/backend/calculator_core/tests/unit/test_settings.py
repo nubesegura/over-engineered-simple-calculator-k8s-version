@@ -1,10 +1,12 @@
 import logging
+from types import SimpleNamespace
 from typing import Any
 
 import boto3
 import pytest
 
 from calculator_core.adapters.inbound.sqs_worker import WAIT_SECONDS
+from calculator_core.adapters.outbound.dynamodb_repository import DynamoDbCalculationRepository
 from calculator_core.adapters.outbound.postgres_repository import PostgresCalculationRepository
 from calculator_core.config import container as container_module
 from calculator_core.config.container import build_container
@@ -27,6 +29,13 @@ FULL = {
     "SSL_ROOT_CERT": "/app/db-trust-bundle.pem",
 }
 REQUIRED = [name for name in FULL if name not in ("DB_PORT", "LOG_LEVEL")]
+DYNAMODB = {
+    "AWS_REGION": "us-east-2",
+    "ALERTS_TOPIC_ARN": "arn:aws:sns:us-east-2:000000000000:alerts",
+    "ALLOWED_ORIGIN": "https://app.example.test",
+    "DATA_STORE": "dynamodb",
+    "HISTORY_TABLE_NAME": "history-test",
+}
 INGEST_ENV = {
     **{k: v for k, v in FULL.items() if k != "ALLOWED_ORIGIN"},
     "INGEST_QUEUE_URL": "https://sqs.us-east-2.amazonaws.com/000000000000/ingest",
@@ -202,3 +211,53 @@ def test_the_pool_gets_the_configured_waits(monkeypatch: pytest.MonkeyPatch) -> 
     build_container(load_settings("sub", {**FULL, "DB_POOL_MAX_WAITING": "11"}))
 
     assert seen == {"connect_timeout": 3, "pool_timeout": 3, "max_waiting": 11}
+
+
+def test_dynamodb_needs_only_its_own_settings_and_history_the_cursor_secret() -> None:
+    assert load_settings("add", FULL).data_store == "postgres"
+    settings = load_settings("add", DYNAMODB)
+
+    assert (settings.data_store, settings.history_table_name) == ("dynamodb", "history-test")
+    assert settings.app_secret_arn == settings.db_host == ""
+    with pytest.raises(SettingsError, match="HISTORY_TABLE_NAME"):
+        load_settings("add", {**DYNAMODB, "HISTORY_TABLE_NAME": ""})
+    with pytest.raises(SettingsError, match="CURSOR_KEY_SECRET_ARN"):
+        load_settings("history", DYNAMODB)
+
+
+def test_an_unknown_data_store_names_the_two_allowed() -> None:
+    with pytest.raises(SettingsError, match="DATA_STORE must be one of postgres, dynamodb"):
+        load_settings("add", {**FULL, "DATA_STORE": "mysql"})
+
+
+def test_the_dynamodb_containers_use_the_table_and_no_database_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: dict[str, Any] = {}
+    wired: list[Any] = []
+
+    def fake_client(service: str, **kwargs: Any) -> object:
+        created[service] = kwargs["config"]
+        return object()
+
+    monkeypatch.setattr(boto3, "client", fake_client)
+    monkeypatch.setattr(container_module, "SqsWorker", lambda *args: object())
+
+    def fake_ingest(*args: object) -> SimpleNamespace:
+        wired.extend(args)
+        return SimpleNamespace(execute=None)
+
+    monkeypatch.setattr(container_module, "IngestCsv", fake_ingest)
+    container = build_container(load_settings("sub", DYNAMODB))
+    worker_env = {
+        **DYNAMODB,
+        "INGEST_QUEUE_URL": INGEST_ENV["INGEST_QUEUE_URL"],
+        "INGEST_BUCKET": "ingest-bucket",
+    }
+    container_module.build_ingest_worker(load_ingest_settings(worker_env))
+
+    assert isinstance(container.perform_calculation.repository, DynamoDbCalculationRepository)  # type: ignore[union-attr]
+    assert isinstance(wired[1], DynamoDbCalculationRepository)
+    assert set(created) == {"dynamodb", "sns", "s3", "sqs"}
+    config = created["dynamodb"]
+    assert (config.connect_timeout, config.read_timeout, config.max_pool_connections) == (2, 5, 40)

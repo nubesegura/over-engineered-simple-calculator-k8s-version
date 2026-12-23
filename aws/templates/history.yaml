@@ -1,0 +1,120 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  History stack of the calculator, used when the data store is DynamoDB: the history table and its customer managed
+  key with the alias. Kept stack: listed under keptStacks of stacks.json, so the destroy of the environment and the
+  owner guard never count or delete it. Table and key are retained if the stack is deleted by hand; the table has
+  deletion protection and point-in-time recovery.
+
+Parameters:
+  EnvType:
+    Type: String
+    AllowedValues: [dev, prod]
+  Context:
+    Type: String
+    Default: oecalc
+    AllowedPattern: "^[a-z0-9]+$"
+  RegionCode:
+    Type: String
+    AllowedPattern: "^[a-z0-9]+$"
+  KeyAdminRoleName:
+    Type: String
+    MinLength: 1
+    Description: Name (not ARN) of the existing IAM role that administers the key (KMS-06); it gets no data-plane action
+
+# DynamoDB is a second store of dev only; prod stays on PostgreSQL.
+Rules:
+  DevOnly:
+    Assertions:
+      - Assert: !Equals [!Ref EnvType, dev]
+        AssertDescription: The history table exists in dev only
+
+# The five mandatory tags travel as stack tags.
+Resources:
+  HistoryKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub "History table key of ${Context} eks (${EnvType})"
+      Enabled: true # KMS-05
+      EnableKeyRotation: true # KMS-01
+      PendingWindowInDays: 30 # KMS-02: the table cannot be read without it
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          # Lets IAM policies work. What each role may do (by alias, with kms:ViaService) is decided in the
+          # IAM policies of the stacks that use the key; alias management is never granted there.
+          - Sid: EnableIamPolicies
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: kms:*
+            Resource: "*"
+          # KMS-06: administration without data-plane actions (Encrypt, Decrypt, GenerateDataKey*).
+          - Sid: KeyAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${KeyAdminRoleName}"
+            Action:
+              - kms:Describe*
+              - kms:PutKeyPolicy
+              - kms:Create*
+              - kms:Update*
+              - kms:Enable*
+              - kms:RevokeGrant
+              - kms:List*
+              - kms:Disable*
+              - kms:Get*
+              - kms:Delete*
+              - kms:ScheduleKeyDeletion
+              - kms:CancelKeyDeletion
+              - kms:TagResource
+              - kms:UntagResource
+              - kms:RetireGrant
+            Resource: "*"
+      Tags:
+        - Key: Name
+          Value: !Sub "kms-${RegionCode}-${Context}-eks-history-${EnvType}"
+
+  HistoryKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub "alias/kms-${RegionCode}-${Context}-eks-history-${EnvType}"
+      TargetKeyId: !Ref HistoryKey
+
+  HistoryTable:
+    Type: AWS::DynamoDB::Table
+    DependsOn: HistoryKeyAlias # the alias exists before the table: a failed create leaves no protected table behind
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "tb-${RegionCode}-${Context}-eks-history-${EnvType}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+        SSEType: KMS
+        KMSMasterKeyId: !GetAtt HistoryKey.Arn
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: true
+      Tags:
+        - Key: Name
+          Value: !Sub "tb-${RegionCode}-${Context}-eks-history-${EnvType}"
+
+Outputs:
+  TableName:
+    Value: !Ref HistoryTable
+  KeyArn:
+    Value: !GetAtt HistoryKey.Arn
+  KeyAlias:
+    Value: !Ref HistoryKeyAlias

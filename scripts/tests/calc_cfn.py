@@ -91,3 +91,14 @@ def ssm_parameters(unit: str) -> dict[str, str]:
         if str(spec.get("Type", "")).startswith(SSM_TYPE_PREFIX):
             found[name] = spec["Type"]
     return found
+
+
+def default_statements(statements: list[Any]) -> list[dict[str, Any]]:
+    """The statements with the default store parameters: PostgreSQL present, no history table (spec 005)."""
+    chosen: list[dict[str, Any]] = []
+    for statement in statements:
+        if "Fn::If" not in statement:
+            chosen.append(statement)
+        elif statement["Fn::If"][0] == "HasPostgres":
+            chosen.append(statement["Fn::If"][1])
+    return chosen

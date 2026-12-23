@@ -13,6 +13,7 @@ from calc_cfn import (
     APP_NAME,
     ENVIRONMENTS,
     OWN_PREFIX,
+    default_statements,
     load_parameters,
     load_stacks,
     load_template,
@@ -36,8 +37,7 @@ IAM_POLICY_TYPES = {"AWS::IAM::RolePolicy", "AWS::IAM::Policy", "AWS::IAM::Manag
 
 def statements(unit: str, workload: str) -> list[dict[str, Any]]:
     resource = load_template(unit)["Resources"][f"{LOGICAL[workload]}RolePolicy"]
-    found: list[dict[str, Any]] = resource["Properties"]["PolicyDocument"]["Statement"]
-    return found
+    return default_statements(resource["Properties"]["PolicyDocument"]["Statement"])
 
 
 def as_list(value: Any) -> list[Any]:

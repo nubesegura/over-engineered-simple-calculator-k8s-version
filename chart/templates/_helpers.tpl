@@ -34,6 +34,18 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- printf "%s@%s" $repository $digest -}}
 {{- end -}}
 
+{{/* Data store of the release; any other value stops the render. */}}
+{{- define "calc.dataStore" -}}
+{{- $store := .Values.app.dataStore -}}
+{{- if not (has $store (list "postgres" "dynamodb")) -}}
+{{- fail (printf "app.dataStore must be postgres or dynamodb, got %q" (toString $store)) -}}
+{{- end -}}
+{{- if and (eq $store "dynamodb") (eq .Values.envType "prod") -}}
+{{- fail "app.dataStore=dynamodb is for dev only" -}}
+{{- end -}}
+{{- $store -}}
+{{- end -}}
+
 {{/* Environment shared by every pod (HTTP, worker, migrate job), ENVIRONMENT included: plain values, none is a secret. */}}
 {{- define "calc.envCommon" -}}
 - name: AWS_REGION
@@ -42,6 +54,12 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
   value: {{ required "envType is required (dev or prod)" .Values.envType | quote }}
 - name: ALERTS_TOPIC_ARN
   value: {{ required "app.alertsTopicArn is required" .Values.app.alertsTopicArn | quote }}
+{{- if eq (include "calc.dataStore" .) "dynamodb" }}
+- name: DATA_STORE
+  value: "dynamodb"
+- name: HISTORY_TABLE_NAME
+  value: {{ required "app.historyTableName is required with app.dataStore=dynamodb" .Values.app.historyTableName | quote }}
+{{- else }}
 - name: APP_SECRET_ARN
   value: {{ required "app.appSecretArn is required" .Values.app.appSecretArn | quote }}
 - name: DB_HOST
@@ -50,10 +68,13 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
   value: {{ .Values.app.dbPort | toString | quote }}
 - name: DB_NAME
   value: {{ .Values.app.dbName | quote }}
+{{- end }}
 - name: LOG_LEVEL
   value: {{ .Values.app.logLevel | quote }}
+{{- if eq (include "calc.dataStore" .) "postgres" }}
 - name: SSL_ROOT_CERT
   value: {{ .Values.app.sslRootCert | quote }}
+{{- end }}
 {{- end -}}
 
 {{/* HTTP pods and the migration job also get the CORS origin. */}}

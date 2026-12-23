@@ -69,13 +69,13 @@ def collect(src: FakeSource | None = None, **kwargs: Any) -> dict[str, str]:
 
 def test_the_published_keys_are_the_registration_allowlist() -> None:
     values = collect()
-    assert set(values) == set(gv.PUBLISHED_KEYS) - gv.OPTIONAL_KEYS
+    assert set(values) == set(gv.PUBLISHED_KEYS) - gv.OPTIONAL_KEYS - set(gv.DYNAMODB_KEYS)
     # the keys that aws/registrations/<env>.json of the platform allows for the calculator (gitopsValues)
     allowed = {
         "image.repository", "app.alertsTopicArn", "app.appSecretArn", "app.masterSecretArn", "cursor.secretArn",
         "app.dbHost", "app.dbInstanceHost", "app.dbName", "app.allowedOrigin", "ingress.certificateArn",
         "ingress.securityGroupId", "ingress.wafAclArn", "auth.userPoolId",
-        "auth.appClientId", "ingest.queueUrl", "ingest.bucketName",
+        "auth.appClientId", "ingest.queueUrl", "ingest.bucketName", "app.dataStore", "app.historyTableName",
     }  # fmt: skip
     assert set(gv.PUBLISHED_KEYS) - allowed == set()  # H-2: the backend group is passed by the platform, not published
     assert {"ingress.wafAclArn"} == gv.OPTIONAL_KEYS  # only when the parameter file names the ACL (prod)
@@ -288,7 +288,7 @@ def test_main_publish_prints_names_and_never_values(capsys: pytest.CaptureFixtur
     out = capsys.readouterr().out
     assert "/oecalc/dev/gitops-values/image.repository" in out
     assert OUTPUTS["registry"]["RepositoryUri"] not in out and FRONTEND not in out
-    assert len(ssm.params) == len(gv.PUBLISHED_KEYS) - 1  # no web ACL in dev
+    assert len(ssm.params) == len(gv.PUBLISHED_KEYS) - 1 - len(gv.DYNAMODB_KEYS)  # no web ACL in dev
 
 
 def test_main_reports_a_refusal_with_exit_one_and_an_sdk_failure_with_the_code_only(
@@ -406,3 +406,40 @@ def test_the_terraform_outputs_give_the_same_chart_values(tmp_path: Path) -> Non
     units = Path(gv.REPO_ROOT, "aws", "terraform", "components")
     for unit, output in gv.TERRAFORM_OUTPUT_KEYS.values():
         assert f'output "{output}"' in (units / unit / "outputs.tf").read_text(encoding="utf-8")
+
+
+# --------------------------------------------------------------------------- the two data stores (spec 005)
+@pytest.mark.parametrize(
+    ("env", "store", "removed"),
+    [
+        ("dev", "dynamodb", {"ingress.wafAclArn", *gv.POSTGRES_KEYS}),
+        ("dev", "postgres", {"ingress.wafAclArn", *gv.DYNAMODB_KEYS}),
+        ("prod", "postgres", {"ingress.wafAclArn"}),
+    ],
+)
+def test_each_store_publishes_and_keeps_only_its_own_keys(env: str, store: str, removed: set[str]) -> None:
+    outputs = {unit: dict(values) for unit, values in OUTPUTS.items()}
+    outputs["history"] = {"TableName": "tb-useast2-oecalc-eks-history-dev"}
+    if store == "dynamodb":
+        outputs["database"] = {"CursorSecretArn": OUTPUTS["database"]["CursorSecretArn"]}  # nothing else exists
+    parameters = {name.replace("/dev/", f"/{env}/"): value for name, value in PARAMETERS.items()}
+    values = gv.collect_values(
+        FakeSource(outputs, parameters), env=env, config=CONFIG, environ={**ENV, "DATA_STORE": store}, chart=CHART
+    )
+    ssm = FakeSsm({f"/oecalc/{env}/gitops-values/{key}" for key in gv.PUBLISHED_KEYS})  # everything is there
+    gv.publish_values(ssm, env, "oecalc", values, dict.fromkeys(gv.TAG_KEYS, "x"))
+    written = {name.rsplit("/", 1)[1] for name in ssm.params}
+    deleted = set(gv.PUBLISHED_KEYS) - {name.rsplit("/", 1)[1] for name in ssm.existing}
+    assert deleted == removed and not written & removed
+    assert written | removed == set(gv.PUBLISHED_KEYS) - (set(gv.DYNAMODB_KEYS) if env == "prod" else set())
+
+
+def test_the_new_patterns_are_those_of_the_platform_and_a_wrong_store_or_table_is_refused() -> None:
+    rules = gv.patterns("oecalc")
+    assert rules["app.dataStore"].pattern == "^(dynamodb|postgres)$"
+    assert rules["app.historyTableName"].pattern == "^tb-useast2-oecalc-[a-z0-9-]{1,60}$"
+    with pytest.raises(gv.ValuesError, match="DATA_STORE"):
+        gv.data_store("prod", {"DATA_STORE": "dynamodb"})
+    outputs = {**OUTPUTS, "history": {"TableName": "another-table"}}
+    with pytest.raises(gv.ValuesError, match="app.historyTableName"):
+        collect(FakeSource(outputs, PARAMETERS), environ={**ENV, "DATA_STORE": "dynamodb"})

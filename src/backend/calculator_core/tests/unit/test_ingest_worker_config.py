@@ -86,3 +86,16 @@ def test_ingest_tuning_defaults_and_overrides() -> None:
 def test_invalid_batch_size_stops_the_start(bad: str) -> None:
     with pytest.raises(SettingsError, match="INGEST_BATCH_SIZE"):
         load_ingest_settings({**ENV, "INGEST_BATCH_SIZE": bad})
+
+
+def test_dynamodb_replaces_the_database_variables() -> None:
+    database = ("APP_SECRET_ARN", "DB_HOST", "DB_NAME", "SSL_ROOT_CERT")
+    env = {k: v for k, v in ENV.items() if k not in database}
+
+    settings = load_ingest_settings(
+        {**env, "DATA_STORE": "dynamodb", "HISTORY_TABLE_NAME": "history-test"}
+    )
+
+    assert (settings.data_store, settings.history_table_name) == ("dynamodb", "history-test")
+    with pytest.raises(SettingsError, match="HISTORY_TABLE_NAME is required"):
+        load_ingest_settings({**env, "DATA_STORE": "dynamodb"})

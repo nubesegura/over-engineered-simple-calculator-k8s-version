@@ -479,3 +479,21 @@ def test_the_secret_names_before_the_first_apply(
     assert text in capsys.readouterr().out
     assert sum(sleeps) == (19 * 30 if text == "still reserved" else 0)
     assert not account.queries  # only the two names are read
+
+
+@pytest.mark.parametrize(("state", "code"), [("Enabled", 0), ("Disabled", 1), ("PendingDeletion", 1)])
+def test_the_history_stack_table_and_key_are_kept_on_purpose_only_with_a_usable_key(
+    account: Account, capsys: pytest.CaptureFixture[str], state: str, code: int
+) -> None:
+    base = "useast2-oecalc-eks-history-dev"
+    account.tagged = [
+        f"arn:aws:cloudformation:us-east-2:{ACCT}:stack/stk-{base}/1",
+        f"arn:aws:dynamodb:us-east-2:{ACCT}:table/tb-{base}",
+        KEY_ARN,
+    ]
+    account.responses["kms describe-key"] = {"KeyMetadata": {"Arn": KEY_ARN, "KeyState": state}}
+    assert run_main() == code
+    out = capsys.readouterr().out
+    assert ("Kept on purpose: 3" in out and "LEFT OVER: 0" in out) is (state == "Enabled")
+    account.tagged = [f"arn:aws:dynamodb:us-east-2:{ACCT}:table/tb-useast2-oecalc-eks-other-dev"]
+    assert run_main() == 1  # anything else is still left over

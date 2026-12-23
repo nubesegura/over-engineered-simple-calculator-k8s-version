@@ -27,6 +27,8 @@ tags:
 
 # Plain (non-secret) settings of the application; the secrets are read by the pods with their pod identity
 app:
+  dataStore: postgres   # "postgres" or "dynamodb"; the deployment sets dynamodb, unset means postgres
+  historyTableName: ""  # DynamoDB table, only with dataStore dynamodb
   alertsTopicArn: ""    # SNS topic of the alerts
   appSecretArn: ""      # secret of the limited application user
   masterSecretArn: ""   # only for the migrate job

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import replacement_check
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
@@ -80,7 +81,7 @@ def test_two_instances_with_opposite_conditions(database: dict[str, Any]) -> Non
     instances = of_type(database, "AWS::RDS::DBInstance")
     assert {k: v["Condition"] for k, v in instances.items()} == {
         "DbInstanceProd": "IsProd",
-        "DbInstanceDev": "IsDev",
+        "DbInstanceDev": "PostgresDev",
     }
 
 
@@ -117,7 +118,7 @@ def test_snapshot_and_protection_only_in_the_prod_branch(database: dict[str, Any
 def test_prod_safeguards_rule_and_parameter_values(database: dict[str, Any]) -> None:
     rule = database["Rules"]["ProdSafeguards"]
     assert rule["RuleCondition"] == {"Fn::Equals": [{"Ref": "EnvType"}, "prod"]}
-    assert len(rule["Assertions"]) == 4
+    assert len(rule["Assertions"]) == 5
     prod, dev = env_parameters("prod"), env_parameters("dev")
     assert (prod["DbMultiAz"], prod["DbDeletionProtection"], prod["EnableDbLogExports"]) == ("true",) * 3
     assert int(prod["DbBackupRetentionDays"]) == 15
@@ -335,3 +336,57 @@ def test_cursor_secret_is_generated_json_encrypted_and_not_rotated(database: dic
     assert database["Outputs"]["CursorSecretArn"]["Value"] == {
         "Fn::If": ["IsProd", {"Ref": "CursorSecretProd"}, {"Ref": "CursorSecret"}]
     }
+
+
+# ---------------------------------------------------------------- the two data stores (spec 005)
+def active(unit: str, env: str, **store: str) -> dict[str, Any]:
+    """Resources of a template as CloudFormation would see them with these store parameters."""
+    template = replacement_check.load_template(TEMPLATES / f"{unit}.yaml")
+    context = replacement_check.build_context(template, {**env_parameters(env), **store}, unit, "stk")
+
+    def strip(node: Any) -> Any:
+        if isinstance(node, dict):
+            return {key: strip(value) for key, value in node.items()}
+        return [strip(i) for i in node if i != {"Ref": "AWS::NoValue"}] if isinstance(node, list) else node
+
+    return {
+        name: strip(replacement_check.resolve(resource.get("Properties", {}), context))
+        for name, resource in template["Resources"].items()
+        if context.conditions.get(resource.get("Condition", ""), True)
+    }
+
+
+@pytest.mark.parametrize(
+    ("postgres", "history", "database_count", "alarm_count", "visibility"),
+    [("true", "false", 17, 15, 300), ("true", "true", 17, 17, 900), ("false", "true", 5, 11, 900)],
+)
+def test_each_store_combination_has_the_resources_and_statements_of_the_design(
+    postgres: str, history: str, database_count: int, alarm_count: int, visibility: int
+) -> None:
+    store = {"PostgresPresent": postgres, "HistoryTablePresent": history}
+    store["HistoryKeyArn"] = "history-key-arn" if history == "true" else ""
+    database = active("database", "dev", **store)
+    assert len(database) == database_count
+    assert database["AppSecretArnParameter"]["Value"] == (
+        "none" if postgres == "false" else {"ref": "database/AppSecret"}
+    )
+    identity, storage = active("identity", "dev", **store), active("storage", "dev", **store)
+    assert ("MigrateRole" in identity) is (postgres == "true")
+    assert storage["IngestQueue"]["VisibilityTimeout"] == visibility
+    assert len(active("alarms", "dev", **store)) == alarm_count
+    roles = {"calc": identity["CalcRolePolicy"], "history": identity["HistoryRolePolicy"]}
+    roles["ingest"] = storage["IngestRolePolicy"]
+    for role, policy in roles.items():
+        sids = {s["Sid"] for s in policy["PolicyDocument"]["Statement"]}
+        assert ("ReadTheApplicationSecret" in sids) is (postgres == "true"), role
+        assert ("UseTheHistoryTable" in sids) is (history == "true"), role
+        assert ("DecryptTheHistoryTableThroughDynamoDb" in sids) is (history == "true"), role
+    actions = {name: str(policy["PolicyDocument"]).count("dynamodb:Query") for name, policy in roles.items()}
+    assert actions == {"calc": 0, "history": int(history == "true"), "ingest": 0}
+
+
+def test_prod_never_leaves_postgres() -> None:
+    assert len(active("database", "prod", PostgresPresent="false")) == len(active("database", "prod"))
+    for unit in ("database", "identity", "storage", "alarms"):
+        rules = str(replacement_check.load_template(TEMPLATES / f"{unit}.yaml")["Rules"])
+        assert "PostgresPresent" in rules, unit
