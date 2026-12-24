@@ -35,7 +35,8 @@ Prod also needs `ingress.wafAclArn` (the render stops without it). Tests: `pytho
   limits because the first sync runs before the ResourceQuota exists). None carries Helm ownership annotations. Plain
   `helm` ignores the hook annotations and renders the three objects as ordinary resources; `migrate.enabled=false`
   omits only the Job.
-- **IngressGroup and authentication.** Two Ingress objects share `group.name`. `jwt-validation` is read from the
+- **IngressGroup and authentication.** Two Ingress objects share one load balancer: the IngressClass `alb-<app>` of
+  the platform fixes the group, so they carry no `group.name`. `jwt-validation` is read from the
   annotations of each Ingress and applied only to the rules of that Ingress (controller v3.6.0, annotation table:
   merge behaviour "N/A", not Exclusive), so one object can be authenticated and the other not. Annotations that
   configure the load balancer or listeners are Exclusive: both objects carry identical text. The objects carry no
@@ -50,7 +51,7 @@ Prod also needs `ingress.wafAclArn` (the render stops without it). Tests: `pytho
   fixed response 404 for the listener by itself. HTTP 80 redirects to 443 (`ssl-redirect`).
 - **Limitations.** `jwt-validation` works on HTTPS listeners only; a rejected token gets the ALB 401 which cannot be
   customised (gap G5). Each Ingress gets its own target group per service (10 target groups, 20 listener rules).
-  Any user who can create Ingress objects with the same `group.name` can add rules to the ALB: restrict RBAC.
+  The IngressClass admits only the namespaces of the application, and the ingress guard refuses `group.name`.
 - **Network policy.** Default deny plus one policy per workload (`add`, `sub`, `mul`, `div`, `history`, `ingest`, `migrate`).
   The ALB (IP mode) connects from the addresses of its network interfaces, which no pod selector can name: the API pods
   accept ingress on 8443 only from the subnets of the load balancer (`network.albCidrs`), never from the whole VPC or the

@@ -1,0 +1,149 @@
+openapi: 3.0.3
+info:
+  title: Calculator API (EKS backend)
+  version: "1.0.0"
+  description: >-
+    Every route exists under /api/v1 and /api/eks/v1. The load balancer validates a Cognito ID token on every method
+    except OPTIONS (CORS preflight, answered with 204).
+servers:
+  - url: https://{host}
+    variables:
+      host:
+        default: api.example.invalid
+security:
+  - cognitoIdToken: []
+paths:
+  /api/v1/add:
+    post: &add
+      summary: Add
+      requestBody: {$ref: "#/components/requestBodies/Operands"}
+      responses: &calc
+        "200": {$ref: "#/components/responses/Calculation"}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/sub:
+    post:
+      summary: Subtract
+      requestBody: {$ref: "#/components/requestBodies/Operands"}
+      responses: *calc
+  /api/v1/mul:
+    post:
+      summary: Multiply
+      requestBody: {$ref: "#/components/requestBodies/Operands"}
+      responses: *calc
+  /api/v1/div:
+    post:
+      summary: Divide
+      requestBody: {$ref: "#/components/requestBodies/Operands"}
+      responses: *calc
+  /api/v1/history:
+    get:
+      summary: History, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, default: 20}
+          description: Values over 100 are cut to 100.
+        - name: cursor
+          in: query
+          schema: {type: string}
+          description: The next_cursor of the previous page.
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HistoryPage"}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/eks/v1/add: {$ref: "#/paths/~1api~1v1~1add"}
+  /api/eks/v1/sub: {$ref: "#/paths/~1api~1v1~1sub"}
+  /api/eks/v1/mul: {$ref: "#/paths/~1api~1v1~1mul"}
+  /api/eks/v1/div: {$ref: "#/paths/~1api~1v1~1div"}
+  /api/eks/v1/history: {$ref: "#/paths/~1api~1v1~1history"}
+components:
+  securitySchemes:
+    cognitoIdToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  requestBodies:
+    Operands:
+      required: true
+      description: At most 4096 bytes.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [a, b]
+            properties:
+              a: {$ref: "#/components/schemas/Operand"}
+              b: {$ref: "#/components/schemas/Operand"}
+          example: {a: "10", b: "4"}
+  responses:
+    Calculation:
+      description: The calculation, already saved
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: "#/components/schemas/Calculation"}
+              - type: object
+                required: [backend]
+                properties:
+                  backend: {type: string, enum: [eks]}
+    Invalid:
+      description: VALIDATION_ERROR or DIVISION_BY_ZERO
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unauthorized:
+      description: Sent by the load balancer, not in the JSON error shape
+    Internal:
+      description: INTERNAL_ERROR
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+  schemas:
+    Operand:
+      description: >-
+        Finite, between -1e15 and 1e15, at most 15 decimal places. A number or a numeric string.
+      oneOf:
+        - type: number
+        - type: string
+    Calculation:
+      type: object
+      required: [calculation_id, operation, a, b, result]
+      properties:
+        calculation_id: {type: string, format: uuid}
+        operation: {type: string, enum: [add, sub, mul, div]}
+        a: {type: string}
+        b: {type: string}
+        result: {type: string}
+    HistoryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - {$ref: "#/components/schemas/Calculation"}
+              - type: object
+                required: [occurred_at]
+                properties:
+                  occurred_at: {type: string, format: date-time}
+        next_cursor: {type: string, nullable: true}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: {type: string}
+            message: {type: string}
+            request_id: {type: string}
