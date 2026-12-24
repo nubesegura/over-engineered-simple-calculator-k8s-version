@@ -1,16 +1,17 @@
-# Load test (run from the bastion)
+# Load test
 
 `run.sh` sends POST requests to `add`, `sub`, `mul`, `div` and GET requests to `history` of the EKS backend
-(`/api/eks/v1/...`) for a few minutes, so the HorizontalPodAutoscalers add replicas and the Cluster Autoscaler
-adds nodes. It uses only `curl`, which the bastion already has: nothing is downloaded or installed.
+(`/api/eks/v1/...`) for a few minutes, so the HorizontalPodAutoscalers add replicas. It needs only `bash` and `curl`.
 
 ## Before you start
 
-1. The NAT gateway must exist (the autoscaler cannot add nodes without it; see `templates/README.md`).
-2. Get a Cognito **ID token** of a test user on your own computer (the webpage repository documents how) and put
-   it in a file on the bastion with a Session Manager session, for example `~/id-token.txt` (`chmod 600`). Delete
-   the file afterwards. The token lasts one hour; the script stops with a message when the API answers 401.
-3. Open three more sessions to watch: `./run.sh --print-watch` prints the commands.
+1. The application must be up, and the NAT gateway of `dev` on.
+2. Get a Cognito **ID token** of a test user (the webpage repository documents how) and put it in a file, for example
+   `~/id-token.txt` (`chmod 600`). Delete the file afterwards. The token lasts one hour; the script stops with a
+   message when the API answers 401.
+3. To watch the cluster you need `kubectl` access, which the platform repository provides. `./run.sh --print-watch`
+   prints the commands. The script was written to run from the platform bastion; that path has not been checked since
+   the platform moved to its own repository.
 
 ## Run
 
@@ -24,14 +25,8 @@ in a private temporary header file removed when the script ends. At the end it p
 HTTP status. Mostly `200`; a few `429`, `502`, `503` or `000` while pods start are normal; many `401` or `403` mean
 a bad token.
 
-## What to record (acceptance, owner)
+## What to record
 
-`kubectl get hpa -n calculator -w`, `kubectl get pods -n calculator -o wide -w` and
-`kubectl get nodes -w` give: replicas reached per workload (above 1, up to 4), the time from the first Pending pod
-until the new node is `Ready` (up to 4 nodes), and after the load stops the return to 1 replica (5 minute
-stabilization window) and to 2 nodes (about 10 minutes of low use). Custom metrics (requests per second, queue length)
-are the next feature, not part of this test.
-
-Notes: the requests of the pods are small (100m CPU), so on two `t4g.medium` nodes even four replicas of every
-workload may fit without Pending pods; if no node is added, raise `--concurrency` only after reading the pod and node
-counts, and record the result as it is.
+`kubectl get hpa -n calculator -w` and `kubectl get pods -n calculator -o wide -w` show the replicas reached per
+workload (in `dev` from 1 up to 2) and, after the load stops, the return to 1 (5 minute stabilization window). Node
+scaling belongs to the platform. The requests of the pods are small, so no node may be added; record the result as it is.
