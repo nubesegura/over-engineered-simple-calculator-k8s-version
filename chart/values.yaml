@@ -112,9 +112,10 @@ resourceProfiles:
   migrate:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {cpu: 250m, memory: 256Mi}
+  # The worker holds the whole CSV file: a 5 MB file of the shortest rows peaks at 249 MiB
   ingest:
     requests: {cpu: 50m, memory: 128Mi}
-    limits: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: 250m, memory: 384Mi}
 
 # Service accounts that exist. No annotations: EKS Pod Identity associations (cluster and storage stacks) need none.
 serviceAccounts:
