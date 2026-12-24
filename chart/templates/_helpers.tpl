@@ -34,8 +34,16 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- printf "%s@%s" $repository $digest -}}
 {{- end -}}
 
-{{/* Data store of the release; any other value stops the render. */}}
+{{/*
+Parts that depend on the cloud are named calc.<cloud>.<part>: dataStore, podEnv, accountAnnotations and egressRules (networkpolicy.yaml).
+The ones of AWS are in this chart; a chart that wraps this one for another cloud defines its own.
+*/}}
 {{- define "calc.dataStore" -}}
+{{- include (printf "calc.%s.dataStore" .Values.cloud) . -}}
+{{- end -}}
+
+{{/* Data store of the release; any other value stops the render. */}}
+{{- define "calc.aws.dataStore" -}}
 {{- $store := .Values.app.dataStore -}}
 {{- if not (has $store (list "postgres" "dynamodb")) -}}
 {{- fail (printf "app.dataStore must be postgres or dynamodb, got %q" (toString $store)) -}}
@@ -92,6 +100,39 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 - name: INGEST_BUCKET
   value: {{ required "ingest.bucketName is required for the ingest worker" .Values.ingest.bucketName | quote }}
 {{- end -}}
+
+{{/* Variables of a pod. Call with a dict: root, name, serviceAccount. */}}
+{{- define "calc.aws.podEnv" -}}
+{{- $v := .root.Values -}}
+{{- if eq .name "ingest" -}}
+{{ include "calc.workerEnv" .root }}
+{{- else -}}
+{{ include "calc.env" .root }}
+{{- end }}
+{{- if eq .name "history" }}
+- name: CURSOR_KEY_SECRET_ARN
+  value: {{ required "cursor.secretArn is required for the history workload" $v.cursor.secretArn | quote }}
+{{- else if eq .name "migrate" }}
+- name: MASTER_SECRET_ARN
+  value: {{ required "app.masterSecretArn is required for the migrate job" $v.app.masterSecretArn | quote }}
+- name: MIGRATE_DEADLINE_SECONDS
+  value: {{ $v.migrate.activeDeadlineSeconds | quote }}
+- name: DB_INSTANCE_HOST
+  value: {{ required "app.dbInstanceHost is required for the migrate job" $v.app.dbInstanceHost | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* Names of the service accounts, as a JSON list: the value is a list, or a map from name to settings. */}}
+{{- define "calc.accountNames" -}}
+{{- if kindIs "map" .Values.serviceAccounts -}}
+{{- keys .Values.serviceAccounts | sortAlpha | toJson -}}
+{{- else -}}
+{{- .Values.serviceAccounts | toJson -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Pod Identity associations need no annotation. Call with a dict: root, name. */}}
+{{- define "calc.aws.accountAnnotations" -}}{{- end -}}
 
 {{- define "calc.podSecurityContext" -}}
 runAsNonRoot: true

@@ -1,0 +1,6 @@
+# Environment values: prod (Cloud SQL)
+calculator:
+  envType: prod
+  replicaCount: 2
+  network:
+    databaseCidrs: [10.71.16.0/20]   # managed services range, contract value network.serviceNetworkingCidr

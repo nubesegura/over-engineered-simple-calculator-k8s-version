@@ -3,6 +3,10 @@
 # ids, the image digest) are empty here: the deployment script passes them with --set and the templates stop
 # with a clear message when one is missing. No value in this chart is a secret.
 
+# Cloud of the release. This chart alone renders only "aws"; gcp/chart wraps it, sets "gcp" and brings the parts of
+# that cloud (_helpers.tpl).
+cloud: aws
+
 # "dev" or "prod"; also the env-type tag of the load balancer
 envType: ""
 
@@ -62,6 +66,10 @@ network:
 
 service:
   port: 8443
+  appProtocol: ""   # protocol hint of the Service port, for load balancers that read it
+
+# Node labels that every pod asks for
+nodeSelector: {}
 
 # Pod security context shared by every pod. The user id must be the one of the image (src/backend/Dockerfile).
 securityContext:
@@ -82,6 +90,12 @@ probes:
     periodSeconds: 20
     timeoutSeconds: 3
     failureThreshold: 3
+
+# End of an HTTP pod: wait before the stop signal (0: none), and total time for the wait plus the end of the server.
+# The worker is not affected.
+shutdown:
+  preStopSleepSeconds: 0
+  gracePeriodSeconds: 30
 
 topologySpread:
   maxSkew: 1

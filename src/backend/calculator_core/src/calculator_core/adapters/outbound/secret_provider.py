@@ -11,6 +11,7 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
+from calculator_core.adapters.outbound.cursor_key_format import key_from_secret
 from calculator_core.application.errors import InfrastructureError
 from calculator_core.application.ports.credentials_provider import DatabaseCredentials
 
@@ -85,18 +86,7 @@ class SecretsManagerCursorKeyProvider:
             raw = self._client.get_secret_value(SecretId=self._secret_id)["SecretString"]
         except (BotoCoreError, ClientError, KeyError) as error:
             raise InfrastructureError("The cursor key could not be read.", error) from error
-        key = _key_from_secret(raw)
+        key = key_from_secret(raw)
         if not key:
             raise InfrastructureError("The cursor key secret has an unexpected format.")
         return key.encode()
-
-
-def _key_from_secret(raw: str) -> str:
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        return raw
-    if isinstance(parsed, dict):
-        value = parsed.get("cursor_key")
-        return value if isinstance(value, str) else ""
-    return raw

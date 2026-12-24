@@ -136,6 +136,46 @@ Pods write one JSON object per line to standard output, with the request id that
 - The platform turns the NAT gateway of `dev` off at night.
 - A database outage makes requests fail fast (3 seconds to get a connection).
 
+## Google Cloud version
+
+Built and tested only locally, **never deployed**. How to deploy, operate and remove it is in [runbook-gcp.md](runbook-gcp.md); its parts are in [architecture.md](architecture.md#google-cloud-version).
+
+**Code.** The core is the same. `CLOUD_PROVIDER=gcp` chooses the Google adapters; without it, everything works as on AWS. `src/backend/Dockerfile.gcp` builds the Google image, from `requirements-gcp.txt` and without the AWS library.
+
+**Chart.** `gcp/chart` wraps `chart/` and adds the route, the health checks and the Google settings. The workloads, their replicas and their sizes are those of the table above.
+
+**Firestore**: collection `calculations`. The document id is the calculation id, so a second save changes nothing. Fields: `occurred_at` (timestamp), `operation`, `operand_a`, `operand_b` and `result` (text, so the decimals are exact), `correlation_id`. The order is time and then id, both descending. A CSV file is written in groups of 500 rows, not all or nothing; a retry completes it.
+
+**Cloud SQL**: the same table as on AWS, from the same file. `src/backend/migrations-gcp/` has only the rights: `calc` and `ingest` select and insert, `history` only selects. Each workload signs in with a short-lived token of its Google account.
+
+**Pod settings** (the chart sets them):
+
+| Setting | Used by |
+|---|---|
+| `CLOUD_PROVIDER`, `GCP_PROJECT_ID`, `ENVIRONMENT`, `LOG_LEVEL`, `DATA_STORE` (`firestore` or `postgres`) | All |
+| `FIRESTORE_DATABASE` | All, with `firestore` |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `SSL_ROOT_CERT` | All, with `postgres` |
+| `ALLOWED_ORIGIN`, `COGNITO_ISSUER`, `COGNITO_CLIENT_ID` | The five HTTP services |
+| `CURSOR_KEY_SECRET_ID` | `history` |
+| `INGEST_SUBSCRIPTION`, `INGEST_BUCKET` | `ingest` |
+| `DB_USER_CALC`, `DB_USER_HISTORY`, `DB_USER_INGEST` | `migrate` |
+
+**GitHub values**, by name. New secrets: `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, `GCP_WIF_PROVIDER` and, only during a test, `SMOKE_ID_TOKEN`. Shared with AWS: the secret `GITOPS_APP_PRIVATE_KEY` and the variables `COGNITO_USER_POOL_ID`, `COGNITO_APP_CLIENT_ID`, `GITOPS_APP_ID` and `CONFIG_REPOSITORY`. `DATA_STORE` and `IAC_TOOL` are only for AWS: on Google the store of each environment is fixed in `gcp/terraform/environments/<env>/env.hcl`.
+
+| Workflow | Use |
+|---|---|
+| `gcp-ci.yml`, `gcp-custom-rules-scan.yml` | Quality gates of the Google files. The core stays in `ci.yml` |
+| `gcp-deploy.yml` | Manual, `dev` only. `mode`: `preview`, `apply` or `release` |
+| `gcp-destroy.yml` | Manual, `dev` only. `mode`: `list`, `disable` or `destroy` |
+
+**Limits.** About 500 rows per second in Firestore, by its documentation; not measured. A file is processed for one hour at most. A failed message is tried again after 1 to 10 minutes, five times; then it waits 14 days in a separate subscription. A pod takes up to 210 seconds to stop, so that the load balancer stops sending requests to it first.
+
+**Local checks**, without credentials:
+
+```
+bash gcp/scripts/ci_local.sh [scripts|chart|image|firestore|terraform]
+```
+
 ## Local checks
 
 Same commands as the CI, on Linux, from the repository root. Tools are listed in the script header. The Python job needs `TEST_DATABASE_URL` (a disposable PostgreSQL).

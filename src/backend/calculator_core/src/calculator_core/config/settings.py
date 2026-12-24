@@ -3,6 +3,10 @@
 A missing or invalid value stops the start with a message that names the variables (never
 their values). The workload (`add`, `sub`, `mul`, `div`, `history`) comes from the command line.
 
+`CLOUD_PROVIDER` chooses the cloud: `aws` (the default) or `gcp`. With `gcp` no AWS variable
+is read as required; the Google ones are (`GcpSettings`), the stores are `firestore` or
+`postgres`, and the HTTP services also need the Cognito issuer and client id to check tokens.
+
 `DATA_STORE` chooses where calculations live: `postgres` (the default) needs the database
 variables, `dynamodb` needs only `HISTORY_TABLE_NAME`.
 
@@ -13,6 +17,7 @@ worker only, INGEST_BATCH_SIZE=500 (1-5000).
 """
 
 import logging
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -30,6 +35,23 @@ _STORE_REQUIRED = {
     POSTGRES_STORE: ("APP_SECRET_ARN", "DB_HOST", "DB_NAME", "SSL_ROOT_CERT"),
     DYNAMODB_STORE: ("HISTORY_TABLE_NAME",),
 }
+AWS_PROVIDER = "aws"
+GCP_PROVIDER = "gcp"
+_PROVIDERS = (AWS_PROVIDER, GCP_PROVIDER)
+FIRESTORE_STORE = "firestore"
+_GCP_REQUIRED = (
+    "GCP_PROJECT_ID",
+    "ALLOWED_ORIGIN",
+    "COGNITO_ISSUER",
+    "COGNITO_CLIENT_ID",
+)
+_GCP_INGEST_REQUIRED = ("GCP_PROJECT_ID", "INGEST_SUBSCRIPTION", "INGEST_BUCKET")
+_GCP_STORE_REQUIRED = {
+    FIRESTORE_STORE: ("FIRESTORE_DATABASE",),
+    POSTGRES_STORE: ("DB_HOST", "DB_NAME", "DB_USER", "SSL_ROOT_CERT"),
+}
+# The signing keys are fetched from this address, so only a Cognito user pool is accepted.
+_COGNITO_ISSUER = re.compile(r"https://cognito-idp\.[a-z0-9-]+\.amazonaws\.com/[A-Za-z0-9_-]+")
 _DEFAULT_DB_PORT = 5432
 _DEFAULT_LOG_LEVEL = "INFO"
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -51,6 +73,29 @@ class SettingsError(Exception):
 
 
 @dataclass(frozen=True)
+class GcpSettings:
+    """Values that exist only on Google Cloud; an unused one is empty."""
+
+    project_id: str
+    firestore_database: str = ""
+    db_user: str = ""
+    cursor_key_secret_id: str = ""
+    ingest_subscription: str = ""
+    cognito_issuer: str = ""
+    cognito_client_id: str = ""
+
+
+def load_cloud_provider(env: Mapping[str, str]) -> str:
+    """Read before any cloud library is imported."""
+    provider = env.get("CLOUD_PROVIDER", "").strip() or AWS_PROVIDER
+    if provider not in _PROVIDERS:
+        raise SettingsError(
+            f"Invalid configuration: CLOUD_PROVIDER must be one of {', '.join(_PROVIDERS)}."
+        )
+    return provider
+
+
+@dataclass(frozen=True)
 class Settings:
     workload: str
     environment: str
@@ -68,6 +113,8 @@ class Settings:
     alert_throttle_seconds: int = DEFAULT_ALERT_THROTTLE_SECONDS
     data_store: str = POSTGRES_STORE
     history_table_name: str = ""
+    cloud_provider: str = AWS_PROVIDER
+    gcp: GcpSettings | None = None
 
     @property
     def service_name(self) -> str:
@@ -81,8 +128,17 @@ def load_settings(workload: str, env: Mapping[str, str]) -> Settings:
     def value(name: str, default: str = "") -> str:
         return env.get(name, "").strip() or default
 
-    store = value("DATA_STORE", POSTGRES_STORE)
-    problems = _missing(value, _REQUIRED, store)
+    provider = load_cloud_provider(env)
+    on_gcp = provider == GCP_PROVIDER
+    if on_gcp:
+        store = value("DATA_STORE")
+        problems = _missing(value, _GCP_REQUIRED, store, _GCP_STORE_REQUIRED)
+        issuer = value("COGNITO_ISSUER")
+        if issuer and not _COGNITO_ISSUER.fullmatch(issuer):
+            problems.append("COGNITO_ISSUER must be the https address of a Cognito user pool")
+    else:
+        store = value("DATA_STORE", POSTGRES_STORE)
+        problems = _missing(value, _REQUIRED, store, _STORE_REQUIRED)
     port = _parse_port(value("DB_PORT"), problems)
     level = value("LOG_LEVEL", _DEFAULT_LOG_LEVEL).upper()
     if level not in _LOG_LEVELS:
@@ -93,9 +149,10 @@ def load_settings(workload: str, env: Mapping[str, str]) -> Settings:
     throttle = _load_int(
         value, "ALERT_THROTTLE_SECONDS", DEFAULT_ALERT_THROTTLE_SECONDS, 0, 86400, problems
     )
-    cursor_secret = value("CURSOR_KEY_SECRET_ARN") or None
+    cursor_name = "CURSOR_KEY_SECRET_ID" if on_gcp else "CURSOR_KEY_SECRET_ARN"
+    cursor_secret = value(cursor_name) or None
     if workload == HISTORY_WORKLOAD and cursor_secret is None:
-        problems.append("CURSOR_KEY_SECRET_ARN is required by the history workload")
+        problems.append(f"{cursor_name} is required by the history workload")
     if problems:
         raise SettingsError("Invalid configuration: " + "; ".join(problems) + ".")
     return Settings(
@@ -110,11 +167,13 @@ def load_settings(workload: str, env: Mapping[str, str]) -> Settings:
         ssl_root_cert=value("SSL_ROOT_CERT"),
         allowed_origin=value("ALLOWED_ORIGIN"),
         log_level=logging.getLevelNamesMapping()[level],
-        cursor_key_secret_arn=cursor_secret,
+        cursor_key_secret_arn=None if on_gcp else cursor_secret,
         database=database,
         alert_throttle_seconds=throttle,
         data_store=store,
         history_table_name=value("HISTORY_TABLE_NAME"),
+        cloud_provider=provider,
+        gcp=_load_gcp(value) if on_gcp else None,
     )
 
 
@@ -136,6 +195,8 @@ class IngestSettings:
     batch_size: int = DEFAULT_INGEST_BATCH_SIZE
     data_store: str = POSTGRES_STORE
     history_table_name: str = ""
+    cloud_provider: str = AWS_PROVIDER
+    gcp: GcpSettings | None = None
 
     @property
     def service_name(self) -> str:
@@ -146,8 +207,14 @@ def load_ingest_settings(env: Mapping[str, str]) -> IngestSettings:
     def value(name: str, default: str = "") -> str:
         return env.get(name, "").strip() or default
 
-    store = value("DATA_STORE", POSTGRES_STORE)
-    problems = _missing(value, _INGEST_REQUIRED, store)
+    provider = load_cloud_provider(env)
+    on_gcp = provider == GCP_PROVIDER
+    if on_gcp:
+        store = value("DATA_STORE")
+        problems = _missing(value, _GCP_INGEST_REQUIRED, store, _GCP_STORE_REQUIRED)
+    else:
+        store = value("DATA_STORE", POSTGRES_STORE)
+        problems = _missing(value, _INGEST_REQUIRED, store, _STORE_REQUIRED)
     port = _parse_port(value("DB_PORT"), problems)
     level = value("LOG_LEVEL", _DEFAULT_LOG_LEVEL).upper()
     if level not in _LOG_LEVELS:
@@ -176,14 +243,33 @@ def load_ingest_settings(env: Mapping[str, str]) -> IngestSettings:
         batch_size=batch_size,
         data_store=store,
         history_table_name=value("HISTORY_TABLE_NAME"),
+        cloud_provider=provider,
+        gcp=_load_gcp(value) if on_gcp else None,
     )
 
 
-def _missing(value: Callable[[str], str], common: tuple[str, ...], store: str) -> list[str]:
-    required = common + _STORE_REQUIRED.get(store, ())
+def _load_gcp(value: Callable[[str], str]) -> GcpSettings:
+    return GcpSettings(
+        project_id=value("GCP_PROJECT_ID"),
+        firestore_database=value("FIRESTORE_DATABASE"),
+        db_user=value("DB_USER"),
+        cursor_key_secret_id=value("CURSOR_KEY_SECRET_ID"),
+        ingest_subscription=value("INGEST_SUBSCRIPTION"),
+        cognito_issuer=value("COGNITO_ISSUER"),
+        cognito_client_id=value("COGNITO_CLIENT_ID"),
+    )
+
+
+def _missing(
+    value: Callable[[str], str],
+    common: tuple[str, ...],
+    store: str,
+    stores: Mapping[str, tuple[str, ...]],
+) -> list[str]:
+    required = common + stores.get(store, ())
     problems = [f"{name} is required" for name in required if not value(name)]
-    if store not in _STORE_REQUIRED:
-        problems.append(f"DATA_STORE must be one of {', '.join(_STORE_REQUIRED)}")
+    if store not in stores:
+        problems.append(f"DATA_STORE must be one of {', '.join(stores)}")
     return problems
 
 

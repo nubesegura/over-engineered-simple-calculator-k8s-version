@@ -8,6 +8,7 @@ jwt-validation is read per Ingress and applies to the rules of that Ingress only
 pkg/ingress/enhanced_backend_builder.go). The listener default (fixed response 404) is built by the controller when no
 Ingress sets spec.defaultBackend.
 */}}
+{{- if eq .Values.cloud "aws" }}
 {{- $ns := include "calc.namespace" . }}
 {{- $region := .Values.region }}
 {{- $pool := required "auth.userPoolId is required" .Values.auth.userPoolId }}
@@ -76,3 +77,4 @@ spec:
           {{- end }}
           {{- end }}
           {{- end }}
+{{- end }}

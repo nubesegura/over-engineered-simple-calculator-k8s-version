@@ -5,6 +5,10 @@ info:
   description: >-
     Every route exists under /api/v1 and /api/eks/v1. The load balancer validates a Cognito ID token on every method
     except OPTIONS (CORS preflight, answered with 204).
+
+    The Google Cloud version (built and tested only locally, never deployed) has the same routes under /api/v1 and
+    /api/gke/v1, without /api/eks/v1. There the application validates the token and answers 401 in the JSON error
+    shape, or 503 when it cannot read the signing keys.
 servers:
   - url: https://{host}
     variables:
@@ -22,6 +26,7 @@ paths:
         "400": {$ref: "#/components/responses/Invalid"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/Unavailable"}
   /api/v1/sub:
     post:
       summary: Subtract
@@ -58,11 +63,17 @@ paths:
         "400": {$ref: "#/components/responses/Invalid"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/Unavailable"}
   /api/eks/v1/add: {$ref: "#/paths/~1api~1v1~1add"}
   /api/eks/v1/sub: {$ref: "#/paths/~1api~1v1~1sub"}
   /api/eks/v1/mul: {$ref: "#/paths/~1api~1v1~1mul"}
   /api/eks/v1/div: {$ref: "#/paths/~1api~1v1~1div"}
   /api/eks/v1/history: {$ref: "#/paths/~1api~1v1~1history"}
+  /api/gke/v1/add: {$ref: "#/paths/~1api~1v1~1add"}
+  /api/gke/v1/sub: {$ref: "#/paths/~1api~1v1~1sub"}
+  /api/gke/v1/mul: {$ref: "#/paths/~1api~1v1~1mul"}
+  /api/gke/v1/div: {$ref: "#/paths/~1api~1v1~1div"}
+  /api/gke/v1/history: {$ref: "#/paths/~1api~1v1~1history"}
 components:
   securitySchemes:
     cognitoIdToken:
@@ -93,16 +104,23 @@ components:
               - type: object
                 required: [backend]
                 properties:
-                  backend: {type: string, enum: [eks]}
+                  backend: {type: string, enum: [eks, gke], description: eks on AWS and gke on Google Cloud}
     Invalid:
       description: VALIDATION_ERROR or DIVISION_BY_ZERO
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     Unauthorized:
-      description: Sent by the load balancer, not in the JSON error shape
+      description: >-
+        On AWS, sent by the load balancer, not in the JSON error shape. On Google Cloud, sent by the application in the
+        JSON error shape, with the code UNAUTHORIZED.
     Internal:
       description: INTERNAL_ERROR
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unavailable:
+      description: Only on Google Cloud. SERVICE_UNAVAILABLE, the token cannot be checked now
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}

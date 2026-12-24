@@ -4,6 +4,8 @@
 |---|---|
 | [0001](0001-terraform-central-blocks.md) | Terraform as a second deployment path for dev |
 | [0002](0002-dynamodb-second-store-in-dev.md) | DynamoDB as a second data store in dev |
+| [0003](0003-google-cloud-one-core.md) | Google Cloud version with one shared core and Terraform (proposed) |
+| [0004](0004-token-check-in-the-pods.md) | On Google Cloud the pods check the token (proposed) |
 
 ## Earlier decisions still in force
 

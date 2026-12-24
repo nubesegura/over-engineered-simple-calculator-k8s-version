@@ -76,9 +76,67 @@ In the cluster: namespace (platform), 5 Deployments and Services, the `ingest` D
 - The history table has deletion protection and point-in-time recovery.
 - GitHub reaches AWS with OIDC.
 
+## Google Cloud version
+
+Built and tested only locally, **never deployed**. The diagrams above show AWS only. The code is in `gcp/`; see [ADR 0003](adr/0003-google-cloud-one-core.md) and [ADR 0004](adr/0004-token-check-in-the-pods.md).
+
+| Owner | Parts |
+|---|---|
+| Google baseline repository | Project, Terraform state, contract bucket, trust of GitHub, every account and custom role, e-mail channel of the alerts |
+| Google platform repository | Network, NAT, GKE Autopilot cluster, Argo CD, public entrance with its certificate, namespace and quota |
+| This repository | The units below, `gcp/chart`, the Google image |
+
+Values travel as private JSON objects in the contract bucket: this repository reads the contracts of the other two and publishes `apps/calculator/gitops-values.json`. The release is recorded in `apps/calculator-gke` of the configuration repository.
+
+### Request flow
+
+1. The shared load balancer receives HTTPS on the host of the calculator and forwards it, also over HTTPS, to the pod of the route.
+2. The pod checks the Cognito token, computes and saves in the data store.
+3. A CSV file in `incoming/` sends an event to Pub/Sub. The `ingest` pod reads the file and saves its rows.
+
+### AWS and Google
+
+| Part | AWS | Google Cloud |
+|---|---|---|
+| Region | `us-east-2` | `us-central1` |
+| Cluster | EKS | GKE Autopilot, Arm nodes |
+| Token check | Load balancer | Pods |
+| History in `dev` / `prod` | DynamoDB / RDS PostgreSQL behind a proxy | Firestore / Cloud SQL PostgreSQL 17, two zones, private address |
+| Database sign-in | Secrets, rotated | Token of the account of each workload, no password |
+| Files and queue | S3, SQS with dead-letter queue | Cloud Storage, Pub/Sub with dead-letter topic |
+| Identity of the pods | EKS Pod Identity | Workload Identity, one account per workload |
+| Alerts | CloudWatch and SNS | Cloud Monitoring and a log-based alert |
+| Tool | CloudFormation and SAM | Terraform with Terragrunt |
+
+### Units
+
+Names are `<type>-uscentral1-oecalc-gke[-<part>]-<env>`, except the key ring, `kr-uscentral1-oecalc-<env>`, and the secret, which has no region. In deploy order:
+
+| Unit | Resources | When | On removal |
+|---|---|---|---|
+| `security` | Key ring and key `data`, for files, cursor secret and Cloud SQL | both | **Kept** |
+| `registry` | Image repository: immutable tags, scan, keeps the 10 newest images | both | Deleted |
+| `identity` | Links from the Kubernetes accounts to the Google accounts | both | Deleted |
+| `history` | Firestore database, with deletion protection and point-in-time recovery | `dev` | **Kept** |
+| `database` | Cloud SQL instance, database, users and private DNS name | `prod` | No pipeline removes `prod` |
+| `cursor` | Secret with the key of the history cursor | both | Deleted |
+| `storage` | Ingestion bucket, topic, subscription, dead-letter topic and its subscription | both | Deleted |
+| `values` | Values of the chart, published for the platform | both | Deleted |
+| `alarms` | 5 common alerts; 1 of Firestore in `dev`, 5 of Cloud SQL in `prod` | both | Deleted |
+
+### Security
+
+- The pods accept traffic only from the ranges of the Google load balancers, and open only the database and public HTTPS.
+- Non-root containers with a read-only root filesystem, as on AWS. The image goes by digest, and a serious finding with a fix stops the release.
+- One account per workload, limited to its store, its secret, its subscription and its folders. No account key exists.
+- The files, the cursor secret and Cloud SQL use a key of this environment. The `dev` history in Firestore is encrypted at rest by Google.
+- In `prod`, the platform limits the requests per address before they reach the pods.
+
 ## Cost
 
 About 1.45 USD per day for the calculator in `dev` with DynamoDB, without the platform. This is an estimate, not a bill.
+
+The Google Cloud version, and its comparison with this one, are in [cost-estimate-gcp.md](cost-estimate-gcp.md).
 
 ## Decisions
 

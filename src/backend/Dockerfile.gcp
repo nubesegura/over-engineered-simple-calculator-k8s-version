@@ -1,0 +1,51 @@
+# Google Cloud image of every workload: `calculator <add|sub|mul|div|history|ingest|migrate>`. Dockerfile is the AWS one.
+#
+# Build (BuildKit), from the repository root:
+#   docker buildx build --platform linux/arm64 -f src/backend/Dockerfile.gcp -t <repository>:<tag> src/backend
+#
+# Same base image as Dockerfile: refresh tag and digest together in both files, never use `latest`.
+ARG PYTHON_IMAGE=python:3.14-slim-trixie@sha256:a2b82f3c48559aa0a8446d9af49826b6e2b2016f4cd2afabfe6013ec53729170
+
+# ---- build stage: runtime dependencies and the calculator_core package ----
+# hadolint ignore=DL3029
+FROM --platform=linux/arm64 ${PYTHON_IMAGE} AS build
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:${PATH}"
+WORKDIR /build
+COPY calculator_core/requirements-gcp.txt ./requirements-gcp.txt
+RUN pip install -r requirements-gcp.txt
+COPY calculator_core/pyproject.toml ./calculator_core/pyproject.toml
+COPY calculator_core/src ./calculator_core/src
+RUN pip install --no-deps ./calculator_core
+
+# ---- runtime stage ----
+# hadolint ignore=DL3029
+FROM --platform=linux/arm64 ${PYTHON_IMAGE} AS runtime
+
+# Non-root user without a login shell or home directory.
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+
+COPY --from=build /opt/venv /opt/venv
+WORKDIR /app
+# Certificate authorities of Cloud SQL (shared CA option) in us-central1. The build stops when Google publishes another
+# file: review it and refresh the checksum.
+ADD --checksum=sha256:49123ad52a603bb1ccd3952cb47e21eaa68484ebdea892661171fec7139595fa --chown=root:root --chmod=0444 \
+    https://storage.googleapis.com/cloudsql-ca-bundles/us-central1.pem /app/db-trust-bundle.pem
+# The table definition is shared with AWS; the grants are the ones of Google. Readable by the user of the image whatever
+# the permissions of the working copy.
+COPY --chown=root:root --chmod=a+rX migrations /app/migrations
+COPY --chown=root:root --chmod=a+rX migrations-gcp /app/migrations-gcp
+
+# Everything is read-only for the process, except /tmp: a volume of the chart that holds the self-signed certificate.
+ENV PATH="/opt/venv/bin:${PATH}" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    MIGRATIONS_DIRECTORY=/app/migrations \
+    GCP_MIGRATIONS_DIRECTORY=/app/migrations-gcp
+
+USER 10001:10001
+EXPOSE 8443
+# No HEALTHCHECK: the probes are defined in the chart (GET /health over HTTPS).
+ENTRYPOINT ["calculator"]

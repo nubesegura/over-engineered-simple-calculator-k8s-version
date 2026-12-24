@@ -6,7 +6,7 @@ does not exist: afterwards the rotation function owns the password.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -31,10 +31,19 @@ def apply_migrations(
 
     `before_file` runs before each file (the migrate job checks its time budget there).
     """
+    return apply_files(connection, sorted(directory.glob("*.sql")), before_file)
+
+
+def apply_files(
+    connection: Connection[Any],
+    paths: Sequence[Path],
+    before_file: Callable[[], None] | None = None,
+) -> list[str]:
+    """`apply_migrations` for an explicit list of files, in the given order."""
     with connection.transaction():
         connection.execute(_CREATE_TABLE)
     applied: list[str] = []
-    for path in sorted(directory.glob("*.sql")):
+    for path in paths:
         if before_file is not None:
             before_file()
         with connection.transaction():

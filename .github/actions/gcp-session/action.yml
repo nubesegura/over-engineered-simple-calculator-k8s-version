@@ -1,0 +1,34 @@
+name: Google Cloud session
+description: Installs the pinned Terraform tools and signs in to Google Cloud with a short-lived credential, no key.
+
+inputs:
+  provider:
+    description: Full name of the workload identity provider
+    required: true
+  service-account:
+    description: E-mail of the deployment account
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Read the pinned versions
+      shell: bash
+      run: bash gcp/scripts/versions.sh >> "$GITHUB_ENV"
+
+    - name: Set up Terraform
+      uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      with:
+        terraform_version: ${{ env.TERRAFORM_VERSION }}
+        terraform_wrapper: false
+
+    - name: Install Terragrunt (pinned, checksum verified)
+      shell: bash
+      run: bash gcp/scripts/install_tool.sh terragrunt
+
+    - name: Sign in
+      shell: bash
+      env:
+        GCP_WIF_PROVIDER: ${{ inputs.provider }}
+        SERVICE_ACCOUNT: ${{ inputs.service-account }}
+      run: bash gcp/scripts/session.sh

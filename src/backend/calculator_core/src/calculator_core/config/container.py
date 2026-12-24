@@ -1,6 +1,5 @@
-"""Composition root: the only place that wires adapters to use cases."""
+"""Composition root of the AWS deployment: where its adapters are wired to the use cases."""
 
-from dataclasses import dataclass
 from typing import Any
 
 import boto3
@@ -33,6 +32,7 @@ from calculator_core.config.settings import (
     IngestSettings,
     Settings,
 )
+from calculator_core.config.wiring import Container as Container
 from calculator_core.domain.history import CursorCodec
 
 # Bounded waits for every AWS call: a slow dependency must not hold request threads for long.
@@ -85,14 +85,6 @@ def _repository(settings: Settings | IngestSettings) -> CalculationRepository:
 def _notifier(settings: Settings | IngestSettings) -> ErrorNotifier:
     publisher = SnsErrorNotifier(_client("sns", settings.aws_region), settings.alerts_topic_arn)
     return ThrottledErrorNotifier(publisher, settings.alert_throttle_seconds)
-
-
-@dataclass(frozen=True)
-class Container:
-    settings: Settings
-    notifier: ErrorNotifier
-    perform_calculation: PerformCalculation | None
-    get_history: GetHistory | None
 
 
 def build_container(settings: Settings) -> Container:

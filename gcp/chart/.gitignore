@@ -1,0 +1,3 @@
+# Built from ../../chart at every render; a saved copy would be used instead of the current one
+charts/
+Chart.lock
