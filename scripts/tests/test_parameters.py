@@ -60,6 +60,7 @@ def test_production_controls_are_on_and_dev_is_cheap() -> None:
     assert prod["EnableDbLogExports"] == "true" and dev["EnableDbLogExports"] == "false"
     assert prod["ForceDestroyData"] == "false" and dev["ForceDestroyData"] == "true"
     assert int(prod["LogRetentionDays"]) == 90
+    assert prod["LogDeletionProtection"] == "true" and dev["LogDeletionProtection"] == "false"
     assert "WafAclArn" not in prod and "WafAclArn" not in dev  # the ARN is read from SSM by name
     assert dev["WafAclParameterName"] == "" and prod["WafAclParameterName"].startswith("/")  # prod only
 

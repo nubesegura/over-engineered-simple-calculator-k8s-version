@@ -24,8 +24,8 @@ def alarm_resources(template: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def test_every_alarm_notifies_the_alerts_topic_and_follows_the_naming(alarms: dict[str, Any]) -> None:
     found = alarm_resources(alarms)
-    # 15 and, on DynamoDB, 2 of the history table. Nodes, build failures and the reminder are the platform's
-    assert len(found) == 17
+    # 16 and, on DynamoDB, 2 of the history table. Nodes, build failures and the reminder are the platform's
+    assert len(found) == 18
     names = set()
     for logical, props in found.items():
         (action,) = props["AlarmActions"]
@@ -69,6 +69,32 @@ def test_each_workload_has_its_own_healthy_host_alarm_that_fires_below_one(alarm
             "TargetGroup": {"Ref": f"TargetGroup{workload}"},
             "LoadBalancer": {"Ref": "LoadBalancerDimension"},
         }
+
+
+def test_latency_alarm_watches_the_load_balancer_and_the_low_sample_rule_depends_on_the_environment(
+    alarms: dict[str, Any],
+) -> None:
+    props = alarm_resources(alarms)["LatencyP99Alarm"]
+    assert "Condition" not in alarms["Resources"]["LatencyP99Alarm"]  # present on either data store
+    expected = {
+        "Namespace": "AWS/ApplicationELB",
+        "MetricName": "TargetResponseTime",
+        "ExtendedStatistic": "p99",
+        "Period": 300,
+        "EvaluationPeriods": 3,
+        "DatapointsToAlarm": 2,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching",
+        "Threshold": {"Ref": "LatencyP99SecondsThreshold"},
+        "EvaluateLowSampleCountPercentile": {"Ref": "LatencyLowSampleRule"},
+        "Dimensions": [{"Name": "LoadBalancer", "Value": {"Ref": "LoadBalancerDimension"}}],
+    }
+    assert {key: props.get(key) for key in expected} == expected
+    values = {env: env_parameters(env) for env in ENVS}
+    assert {env: (v["LatencyP99SecondsThreshold"], v["LatencyLowSampleRule"]) for env, v in values.items()} == {
+        "dev": ("1", "evaluate"),
+        "prod": ("1", "ignore"),
+    }
 
 
 def test_dimensions_and_thresholds_are_parameters_and_the_values_are_in_both_environment_files(

@@ -27,6 +27,14 @@ Parameters:
     Type: String
     MinLength: 1
     Description: Name (not ARN) of the existing IAM role that administers the keys (KMS-06); it gets no data-plane action
+  LogRetentionDays:
+    Type: Number
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653]
+    Description: Retention of the log group of the application pods
+  LogDeletionProtection:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Description: Deletion protection of the log group of the application pods (true in prod)
   SupportEmail:
     Type: String
     NoEcho: true
@@ -230,6 +238,34 @@ Resources:
       TargetKeyId: !If [IsProd, !Ref DataKeyProd, !Ref DataKey]
 
   # ---------------------------------------------------------
+  # Log group of the application pods (the platform collector writes to it; no role of this repository does).
+  # Declared twice like the data key, with identical properties. In prod the retained group keeps its name after
+  # a deleted stack or a rolled back first creation: import it, or remove it with the owner's approval, before
+  # deploying again.
+  # ---------------------------------------------------------
+  PodsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: IsDev
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "lg-${RegionCode}-${Context}-eks-pods-${EnvType}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt DataKeyArnParameter.Value
+      DeletionProtectionEnabled: !Ref LogDeletionProtection
+
+  PodsLogGroupProd:
+    Type: AWS::Logs::LogGroup
+    Condition: IsProd
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "lg-${RegionCode}-${Context}-eks-pods-${EnvType}"
+      RetentionInDays: !Ref LogRetentionDays
+      KmsKeyId: !GetAtt DataKeyArnParameter.Value
+      DeletionProtectionEnabled: !Ref LogDeletionProtection
+
+  # ---------------------------------------------------------
   # SNS topic for alerts and alarms (encrypted with the data key, referenced by alias)
   # ---------------------------------------------------------
   AlertsTopic:
@@ -319,6 +355,15 @@ Resources:
       Tier: Standard
       Description: ARN of the alerts topic; read by the other stacks of the calculator as a stack parameter
       Value: !Ref AlertsTopic
+
+  PodsLogGroupNameParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${Context}-eks/${EnvType}/security/pods-log-group-name"
+      Type: String
+      Tier: Standard
+      Description: Name of the log group of the application pods; read by the platform log collector
+      Value: !If [IsProd, !Ref PodsLogGroupProd, !Ref PodsLogGroup]
 
 Outputs:
   DataKeyAlias:

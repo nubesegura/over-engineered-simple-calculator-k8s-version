@@ -17,6 +17,7 @@ from test_templates_m1 import load_cfn
 
 PAIRS = [
     ("security.yaml", "DataKey", "DataKeyProd"),
+    ("security.yaml", "PodsLogGroup", "PodsLogGroupProd"),
     ("storage.yaml", "IngestBucket", "IngestBucketProd"),
     ("database.yaml", "AppSecret", "AppSecretProd"),
     ("database.yaml", "CursorSecret", "CursorSecretProd"),
