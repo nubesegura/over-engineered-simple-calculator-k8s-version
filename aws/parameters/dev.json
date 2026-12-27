@@ -16,6 +16,8 @@
     "ImagesToKeep": "10",
     "WafAclParameterName": "",
     "Alb5xxThreshold": "5",
+    "LatencyP99SecondsThreshold": "1",
+    "LatencyLowSampleRule": "evaluate",
     "RdsFreeStorageBytesThreshold": "2147483648",
     "RdsConnectionsThreshold": "80",
     "RdsCpuPercentThreshold": "80",

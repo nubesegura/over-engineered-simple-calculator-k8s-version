@@ -42,6 +42,14 @@ Parameters:
     Type: Number
     MinValue: 1
     Description: Load balancer 5XX responses in 5 minutes at or above which the alarm fires
+  LatencyP99SecondsThreshold:
+    Type: Number
+    MinValue: 0.1
+    Description: p99 response time (seconds) of the pods above which the latency alarm fires
+  LatencyLowSampleRule:
+    Type: String
+    AllowedValues: [evaluate, ignore]
+    Description: What the latency alarm does with periods that hold too few requests for a p99
   RdsFreeStorageBytesThreshold:
     Type: Number
     MinValue: 1
@@ -233,6 +241,31 @@ Resources:
       EvaluationPeriods: 1
       Threshold: !Ref Alb5xxThreshold
       ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerDimension
+      AlarmActions:
+        - !Ref AlertsTopicArn
+
+  # Application Load Balancer publishes no TargetResponseTime without requests: the gap counts as good.
+  LatencyP99Alarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "alm-${RegionCode}-${Context}-eks-latency-p99-${EnvType}"
+      AlarmDescription: >-
+        The p99 response time of the pods was above the threshold in 2 of 3 periods of 5 minutes. When periods with
+        few requests are ignored (prod), a fired alarm can stay in ALARM while traffic is low, and a later slow
+        episode then sends no new e-mail.
+      Namespace: AWS/ApplicationELB
+      MetricName: TargetResponseTime
+      ExtendedStatistic: p99
+      EvaluateLowSampleCountPercentile: !Ref LatencyLowSampleRule
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: !Ref LatencyP99SecondsThreshold
+      ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
       Dimensions:
         - Name: LoadBalancer

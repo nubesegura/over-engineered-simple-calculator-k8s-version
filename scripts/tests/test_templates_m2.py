@@ -358,7 +358,7 @@ def active(unit: str, env: str, **store: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     ("postgres", "history", "database_count", "alarm_count", "visibility"),
-    [("true", "false", 17, 15, 300), ("true", "true", 17, 17, 900), ("false", "true", 5, 11, 900)],
+    [("true", "false", 17, 16, 300), ("true", "true", 17, 18, 900), ("false", "true", 5, 12, 900)],
 )
 def test_each_store_combination_has_the_resources_and_statements_of_the_design(
     postgres: str, history: str, database_count: int, alarm_count: int, visibility: int
