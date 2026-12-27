@@ -12,6 +12,7 @@
     "RotationWindowStartHourUtc": "14",
     "RotationWindowDuration": "8h",
     "LogRetentionDays": "90",
+    "LogDeletionProtection": "true",
     "ForceDestroyData": "false",
     "ImagesToKeep": "10",
     "WafAclParameterName": "/oecalc/prod/waf-web-acl-arn",

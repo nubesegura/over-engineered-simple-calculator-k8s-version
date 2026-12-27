@@ -132,7 +132,20 @@ def test_security_outputs_are_not_exported_and_are_published_as_parameters(secur
         "/${Context}-eks/${EnvType}/security/data-key-alias",
         "/${Context}-eks/${EnvType}/security/data-key-arn",
         "/${Context}-eks/${EnvType}/security/alerts-topic-arn",
+        "/${Context}-eks/${EnvType}/security/pods-log-group-name",
     }
+
+
+def test_the_pods_log_group_has_its_name_retention_key_and_protection(security: dict[str, Any]) -> None:
+    groups = resources_of(security, "AWS::Logs::LogGroup")
+    assert list(groups) == ["PodsLogGroup", "PodsLogGroupProd"]
+    for group in groups.values():
+        assert group["Properties"] == {
+            "LogGroupName": {"Fn::Sub": "lg-${RegionCode}-${Context}-eks-pods-${EnvType}"},
+            "RetentionInDays": {"Ref": "LogRetentionDays"},
+            "KmsKeyId": {"Fn::GetAtt": ["DataKeyArnParameter", "Value"]},
+            "DeletionProtectionEnabled": {"Ref": "LogDeletionProtection"},
+        }
 
 
 # ---------------------------------------------------------------- network (task 1.3)
