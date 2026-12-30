@@ -45,6 +45,7 @@ def stacks_file(tmp_path: Path) -> Path:
             "dev": {"bucketParameter": "/mock/bucket", "keyPattern": "{repository}/{env}/{unit}/terraform.tfstate"}
         },
         "environments": {"dev": entries},
+        "keptStacks": {"dev": [{"unit": "history", "stack": "stk-history"}]},
     }
     path = tmp_path / "stacks.json"
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -160,6 +161,30 @@ def test_check_nine_cases(
     result, out = run_guard(monkeypatch, fake, stacks_file, tool, capsys)
     assert result == code
     assert "never printed" not in out
+
+
+@pytest.mark.parametrize(
+    ("fake", "tool", "store", "code"),
+    [
+        (FakeAws(stacks={"stk-history": "CREATE_COMPLETE"}), "terraform", "dynamodb", guard.EXIT_OTHER_TOOL),
+        (FakeAws(stacks={"stk-history": "CREATE_COMPLETE"}), "terraform", "postgres", guard.EXIT_ALLOWED),
+        (FakeAws(states={"history": STATE_WITH_RESOURCES}), "cloudformation", "dynamodb", guard.EXIT_OTHER_TOOL),
+        # history alone never makes Terraform the owner of dev
+        (FakeAws(states={"history": STATE_WITH_RESOURCES}), "cloudformation", "postgres", guard.EXIT_ALLOWED),
+        (FakeAws(states={"history": STATE_WITH_RESOURCES}), "terraform", "dynamodb", guard.EXIT_ALLOWED),
+    ],
+)
+def test_the_history_table_belongs_to_one_tool(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stacks_file: Path,
+    fake: FakeAws,
+    tool: str,
+    store: str,
+    code: int,
+) -> None:
+    monkeypatch.setenv("DATA_STORE", store)
+    assert run_guard(monkeypatch, fake, stacks_file, tool, capsys)[0] == code
 
 
 def test_check_reports_the_owner_and_never_the_state_content(

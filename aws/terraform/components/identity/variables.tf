@@ -46,6 +46,7 @@ variable "alerts_topic_arn" {
 variable "app_secret_arn" {
   type        = string
   description = "ARN of the application secret."
+  default     = ""
 }
 
 variable "cursor_secret_arn" {
@@ -56,5 +57,35 @@ variable "cursor_secret_arn" {
 variable "master_secret_arn" {
   type        = string
   description = "ARN of the master secret, read by the migration only."
+  default     = ""
 }
 
+
+variable "data_store" {
+  type        = string
+  description = "Data store of the application: postgres, or dynamodb (dev only)."
+  default     = "postgres"
+
+  validation {
+    condition     = contains(["postgres", "dynamodb"], var.data_store) && (var.data_store == "postgres" || var.env_type == "dev")
+    error_message = "data_store must be postgres, or dynamodb in dev only."
+  }
+}
+
+variable "history_table_arn" {
+  type        = string
+  description = "ARN of the history table (dynamodb only)."
+  default     = ""
+}
+
+variable "history_key_arn" {
+  type        = string
+  description = "ARN of the key of the history table (dynamodb only)."
+  default     = ""
+}
+
+variable "history_key_alias" {
+  type        = string
+  description = "Alias of the key of the history table (dynamodb only)."
+  default     = ""
+}

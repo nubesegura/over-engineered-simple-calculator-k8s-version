@@ -9,6 +9,6 @@ output "history_role_arn" {
 }
 
 output "migrate_role_arn" {
-  description = "Role of the migration job."
-  value       = module.workload["migrate"].role_arn
+  description = "Role of the migration job; empty with dynamodb."
+  value       = try(module.workload["migrate"].role_arn, "")
 }

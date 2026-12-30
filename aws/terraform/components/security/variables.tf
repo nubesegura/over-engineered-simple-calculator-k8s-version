@@ -29,3 +29,24 @@ variable "alert_email" {
   default     = ""
   sensitive   = true
 }
+
+variable "data_store" {
+  type        = string
+  description = "Data store of the application: postgres, or dynamodb (dev only)."
+  default     = "postgres"
+
+  validation {
+    condition     = contains(["postgres", "dynamodb"], var.data_store) && (var.data_store == "postgres" || var.env_type == "dev")
+    error_message = "data_store must be postgres, or dynamodb in dev only."
+  }
+}
+
+variable "log_retention_days" {
+  type        = number
+  description = "Retention of the log group of the application pods."
+}
+
+variable "log_deletion_protection" {
+  type        = bool
+  description = "Deletion protection of the log group of the application pods."
+}

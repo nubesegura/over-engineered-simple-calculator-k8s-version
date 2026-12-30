@@ -15,7 +15,8 @@ name: Destroy DEV
 # with this repository are gone (scripts/backend_registry.py wait-gone), removes the API backend registration
 # (deregister), then deletes the stacks of aws/templates/stacks.json in reverse order; (3) the chart values are
 # removed from the Parameter Store; (4) the leftover check of calculator resources (scripts/post_destroy_check.py).
-# The history table of DynamoDB (kept stack) is never part of a destroy.
+# The history table of DynamoDB (kept stack, or the Terraform unit history) is never part of a destroy. With Terraform
+# the units are those of DATA_STORE, which must hold the value of the last deployment.
 # scope "unused-store" is not a teardown: with DATA_STORE dynamodb it removes only what PostgreSQL alone used
 # (`cfn_deploy.py remove-postgres`); the application keeps running and is not disabled. mode "destroy" then also
 # needs the input store_test_passed and a proxy without clients.
@@ -56,6 +57,9 @@ env:
   # Terraform path: the units in reverse order, in two halves with renewed credentials
   TF_DESTROY_FIRST_UNITS: alarms rotation proxytarget storage identity
   TF_DESTROY_LAST_UNITS: database registry network security
+  # DATA_STORE=dynamodb: only what was applied; never history
+  TF_DESTROY_FIRST_UNITS_DYNAMODB: alarms storage identity
+  TF_DESTROY_LAST_UNITS_DYNAMODB: registry network security
   TERRAFORM_VERSION: "1.16.2"
   TERRAGRUNT_VERSION: "1.1.5"
   TERRAGRUNT_SHA256: "ffc9a19a2eeb5bd9d8dcf8fb7ce3f2a51754a815fecfbdd4aaa35e526dd1d352"
@@ -139,6 +143,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: dev
     timeout-minutes: 120
+    env:
+      DATA_STORE: ${{ vars.DATA_STORE || 'postgres' }} # read by the Terraform unit files
     # Never run a destroy and a deployment against the same environment at once (same group as the deploy).
     concurrency:
       group: deploy-dev
@@ -272,7 +278,7 @@ jobs:
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
         with:
-          units: ${{ env.TF_DESTROY_FIRST_UNITS }}
+          units: ${{ env.DATA_STORE == 'dynamodb' && env.TF_DESTROY_FIRST_UNITS_DYNAMODB || env.TF_DESTROY_FIRST_UNITS }}
           mode: ${{ inputs.mode == 'destroy' && 'destroy' || 'destroy-plan' }}
 
       - name: "Terraform: renew the credentials for the last units"
@@ -290,7 +296,7 @@ jobs:
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
         with:
-          units: ${{ env.TF_DESTROY_LAST_UNITS }}
+          units: ${{ env.DATA_STORE == 'dynamodb' && env.TF_DESTROY_LAST_UNITS_DYNAMODB || env.TF_DESTROY_LAST_UNITS }}
           mode: ${{ inputs.mode == 'destroy' && 'destroy' || 'destroy-plan' }}
 
       - name: "Terraform: renew the credentials for the final steps"

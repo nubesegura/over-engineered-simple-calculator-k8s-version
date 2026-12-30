@@ -26,6 +26,8 @@ variables {
   env_type                    = "dev"
   kms_deletion_window_days    = 7
   secret_recovery_window_days = 0
+  log_retention_days          = 14
+  log_deletion_protection     = false
   alert_email                 = "alerts@unit.localdomain"
 }
 
@@ -53,8 +55,9 @@ run "key_topic_and_secrets" {
     condition = join(",", local.key_log_group_arns) == join(",", [
       "arn:aws:logs:us-east-2:111122223333:log-group:/aws/rds/proxy/rdsp-useast2-oecalc-eks-dev",
       "arn:aws:logs:us-east-2:111122223333:log-group:/aws/lambda/fnc-useast2-oecalc-eks-db-rotation-dev",
+      "arn:aws:logs:us-east-2:111122223333:log-group:lg-useast2-oecalc-eks-pods-dev",
     ])
-    error_message = "The Logs service may use the key for the two log groups of this repository only."
+    error_message = "The Logs service may use the key for the three log groups of this repository only."
   }
 
   assert {
@@ -74,5 +77,32 @@ run "key_topic_and_secrets" {
       output.cursor_secret_name == "sm-useast2-oecalc-eks-cursor-dev"
     )
     error_message = "Secret names must equal database.yaml."
+  }
+}
+
+run "pods_log_group" {
+  command = apply
+
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.pods.name == "lg-useast2-oecalc-eks-pods-dev" && aws_cloudwatch_log_group.pods.retention_in_days == 14 &&
+      aws_cloudwatch_log_group.pods.kms_key_id == module.key.key_arn && !aws_cloudwatch_log_group.pods.deletion_protection_enabled &&
+      aws_ssm_parameter.pods_log_group_name.name == "/oecalc-eks/dev/security/pods-log-group-name" &&
+      nonsensitive(aws_ssm_parameter.pods_log_group_name.value) == aws_cloudwatch_log_group.pods.name
+    )
+    error_message = "Log group and parameter must equal security.yaml."
+  }
+}
+
+run "dynamodb_has_no_application_secret" {
+  command = apply
+
+  variables {
+    data_store = "dynamodb"
+  }
+
+  assert {
+    condition     = length(module.app_secret) == 0 && output.app_secret_arn == "" && output.cursor_secret_name == "sm-useast2-oecalc-eks-cursor-dev"
+    error_message = "With dynamodb only the cursor secret exists."
   }
 }

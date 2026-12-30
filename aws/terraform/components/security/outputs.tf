@@ -14,13 +14,13 @@ output "alerts_topic_arn" {
 }
 
 output "app_secret_arn" {
-  description = "ARN of the application secret."
-  value       = module.app_secret.secret_arn
+  description = "ARN of the application secret; empty with dynamodb."
+  value       = try(module.app_secret[0].secret_arn, "")
 }
 
 output "app_secret_name" {
-  description = "Name of the application secret."
-  value       = module.app_secret.secret_name
+  description = "Name of the application secret; empty with dynamodb."
+  value       = try(module.app_secret[0].secret_name, "")
 }
 
 output "cursor_secret_arn" {
@@ -31,4 +31,9 @@ output "cursor_secret_arn" {
 output "cursor_secret_name" {
   description = "Name of the history cursor key secret."
   value       = module.cursor_secret.secret_name
+}
+
+output "pods_log_group_name" {
+  description = "Name of the log group of the application pods."
+  value       = aws_cloudwatch_log_group.pods.name
 }

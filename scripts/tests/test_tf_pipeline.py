@@ -99,9 +99,11 @@ def test_a_destroy_plan_may_only_delete(tmp_path: Path) -> None:
 
 # --------------------------------------------------------------------------- units action
 AWS_STUB = """echo "aws $1 $2" >> "$CALLS"
-if [ "$1 $2" = "ssm get-parameter" ]; then echo "${BUCKET-mock-bucket}"; fi"""
+if [ "$1 $2" = "ssm get-parameter" ]; then echo "${BUCKET-mock-bucket}"; fi
+if [ "$1" = "dynamodb" ]; then echo "$TABLE_ANSWER" >&2; [ -z "$KEY" ] && exit 254; echo "$KEY"; fi"""
 TERRAGRUNT_STUB = """shift 2; shift
 echo "tg $* mocks=$TG_ALLOW_MOCKS destroy=$TG_DESTROY" >> "$CALLS"
+[ "$1" != "plan" ] || echo "table=${HISTORY_TABLE_NAME-} key=${HISTORY_KEY_ARN:+set}" >> "$CALLS"
 case "$1" in
   show) cat "$PLAN" ;;
   output) echo '{}' ;;
@@ -169,6 +171,37 @@ def test_a_blocked_plan_an_unknown_mode_and_a_missing_bucket_stop_the_run(tmp_pa
     assert result.returncode == 1 and "account baseline" in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("key", "answer", "code", "seen"),
+    [
+        ("arn:aws:kms:r:111122223333:key/k", "", 0, "table=tb-useast2-oecalc-eks-history-dev key=set"),
+        ("", "ResourceNotFoundException", 0, "table= key="),
+        ("", "AccessDeniedException", 1, None),
+    ],
+)
+def test_the_history_table_is_looked_up_before_its_plan(
+    tmp_path: Path, key: str, answer: str, code: int, seen: str | None
+) -> None:
+    result, calls = units(tmp_path, "deploy", plan(), UNITS="history", KEY=key, TABLE_ANSWER=answer)
+    assert result.returncode == code, result.stderr
+    assert [c for c in calls if c.startswith("table=")] == ([seen] if seen else [])
+
+
+def test_an_import_is_shown_and_the_history_table_is_never_removed(tmp_path: Path) -> None:
+    change = {"actions": ["no-op"], "importing": {"id": "secret-id"}}
+    resource = {"address": "a.b", "type": "aws_dynamodb_table", "change": change}
+    document = json.dumps({"format_version": "1.2", "resource_changes": [resource]})
+    assert check(document, tmp=tmp_path).stdout == "no-op+import a.b aws_dynamodb_table\n"
+    allow = "database delete aws_dynamodb_table.x\n"
+    for destroy in (False, True):
+        out = check(plan(("aws_dynamodb_table", ["delete"])), destroy=destroy, allow=allow, tmp=tmp_path).stdout
+        assert out.startswith("BLOCKED ")
+    keys = [{"server_side_encryption": [{"kms_key_arn": arn}]} for arn in ("a", "b")]
+    resource["change"] = {"actions": ["update"], "before": keys[0], "after": keys[1]}
+    rekey = json.dumps({"format_version": "1.2", "resource_changes": [resource]})
+    assert check(rekey, tmp=tmp_path).stdout.startswith("BLOCKED ")
+
+
 def test_placeholders_of_a_destroy_are_set_by_the_action_only() -> None:
     for name in ("rotation", "alarms"):
         body = (UNITS.parent / "common" / f"{name}.hcl").read_text(encoding="utf-8")
@@ -218,12 +251,18 @@ def test_the_units_of_both_workflows_are_the_nine_units_in_dependency_order() ->
     keys = ("TF_SECURITY_UNITS", "TF_APP_UNITS", "TF_PROXY_UNITS", "TF_LAST_UNITS")
     applied = " ".join(deploy[key] for key in keys).split()
     removed = f"{destroy['TF_DESTROY_FIRST_UNITS']} {destroy['TF_DESTROY_LAST_UNITS']}".split()
-    assert sorted(applied) == sorted(p.name for p in UNITS.iterdir() if p.is_dir()) and len(applied) == 9
+    every = {p.name for p in UNITS.iterdir() if p.is_dir()}
+    assert set(applied) == every - {"history"} and len(applied) == 9
     assert removed == applied[::-1]
-    for name in applied:
-        hcl = (UNITS.parent / "common" / f"{name}.hcl").read_text(encoding="utf-8")
-        needs = [line.split('"')[1] for line in hcl.splitlines() if line.startswith('dependency "')]
-        assert all(applied.index(other) < applied.index(name) for other in needs), name
+    dynamo = ["security", *f"{deploy['TF_APP_UNITS_DYNAMODB']} {deploy['TF_LAST_UNITS_DYNAMODB']}".split()]
+    assert set(dynamo) == every - {"database", "proxytarget", "rotation"} and len(dynamo) == 7
+    gone = f"{destroy['TF_DESTROY_FIRST_UNITS_DYNAMODB']} {destroy['TF_DESTROY_LAST_UNITS_DYNAMODB']}".split()
+    assert set(gone) == set(dynamo) - {"history"}
+    for order in (applied, dynamo):
+        for name in order:
+            hcl = (UNITS.parent / "common" / f"{name}.hcl").read_text(encoding="utf-8")
+            needs = [line.split('"')[1] for line in hcl.splitlines() if line.startswith('dependency "')]
+            assert all(order.index(other) < order.index(name) for other in needs if other in order), name
     ci = workflow("ci.yml")["env"]
     for key in ("TERRAFORM_VERSION", "TERRAGRUNT_VERSION", "TERRAGRUNT_SHA256"):
         assert deploy[key] == destroy[key] == ci[key]
@@ -295,6 +334,7 @@ def test_settings_the_blocks_do_not_report_are_fixed_in_the_components() -> None
             "log_group_arn_patterns     = local.key_log_group_arns",
         ],
         "rotation": ["trust_source_account      = true"],
+        "history": ['hash_key    = "pk"', 'range_key   = "sk"', "kms_key_arn = module.key.key_arn"],
     }
     for unit, lines in fixed.items():
         body = (components / unit / "main.tf").read_text(encoding="utf-8")

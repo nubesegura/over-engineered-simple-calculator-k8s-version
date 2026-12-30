@@ -8,7 +8,7 @@ PostgreSQL with its proxy costs money every hour, also without traffic. `dev` is
 
 ## Decision
 
-- `DATA_STORE` selects `postgres` (default) or `dynamodb`. DynamoDB is for `dev` with CloudFormation only. `prod` stays on PostgreSQL. This does not add a Terraform unit to [ADR 0001](0001-terraform-central-blocks.md).
+- `DATA_STORE` selects `postgres` (default) or `dynamodb`. DynamoDB is for `dev` only, with CloudFormation or with Terraform (unit `history`, amendment of 2026-12-30). `prod` stays on PostgreSQL. See [ADR 0001](0001-terraform-central-blocks.md).
 - The table and its key live in a `history` stack that the destroy does not touch.
 - The `database` stack is reduced, not deleted: the cursor secret lives there and both modes need it.
 - A normal deployment never removes PostgreSQL. A separate run removes it, after a store test.

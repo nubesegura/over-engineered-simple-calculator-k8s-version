@@ -18,6 +18,7 @@ the other applications have their own checks and are never listed here.
 3. Known and expected residues are labelled, not hidden: KMS keys pending deletion and secrets scheduled for deletion.
 4. Kept on purpose (data store DynamoDB), exactly three: the history stack, its table by name and the key behind its
    alias. They are never left over, but the run fails when the table exists and that key is not Enabled.
+   With Terraform there is no history stack: the table and the key, under the same names.
 
 A secret of a fixed name (app, cursor) that is scheduled for deletion keeps its name reserved, so it counts as left
 over. With --secret-names only those two names are checked (before the first Terraform apply): exit 0 both free, 1 one

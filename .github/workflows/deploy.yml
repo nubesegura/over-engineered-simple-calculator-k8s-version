@@ -19,8 +19,9 @@ name: Deploy
 # Variables of the GitHub environment (names only): AWS_REGION, COGNITO_USER_POOL_ID,
 # COGNITO_APP_CLIENT_ID, GITOPS_APP_ID, CONFIG_REPOSITORY. Secrets: ROLE_ARN, AWS_ACCOUNT_ID, SUPPORT_EMAIL,
 # GITOPS_APP_PRIVATE_KEY (the last one only for the recording job).
-# DATA_STORE (GitHub variable): unset or postgres (the steps above), or dynamodb, dev with CloudFormation only: the
-# kept stack history is deployed, rotation and proxytarget are not run, and the chart values are those of DynamoDB.
+# DATA_STORE (GitHub variable): unset or postgres (the steps above), or dynamodb, dev only: the kept stack history (or
+# the Terraform unit history, which imports the table and key that already exist) is deployed, rotation and proxytarget
+# (and, with Terraform, database) are not run, and the chart values are those of DynamoDB.
 # A deployment never removes PostgreSQL: that is the unused-store scope of Destroy DEV.
 # The callers pass the secrets one by one (declared under workflow_call.secrets, never `secrets: inherit`); each job
 # sets `environment:` from the input, so GitHub resolves those names from that environment's secrets.
@@ -70,6 +71,9 @@ env:
   TF_APP_UNITS: network registry database identity storage
   TF_PROXY_UNITS: proxytarget # after the load balancer exists; then the wait for the proxy target
   TF_LAST_UNITS: rotation alarms
+  # DATA_STORE=dynamodb: no database, proxytarget or rotation; history before the units that read it
+  TF_APP_UNITS_DYNAMODB: history network registry identity storage
+  TF_LAST_UNITS_DYNAMODB: alarms
   TERRAFORM_VERSION: "1.16.2"
   TERRAGRUNT_VERSION: "1.1.5"
   TERRAGRUNT_SHA256: "ffc9a19a2eeb5bd9d8dcf8fb7ce3f2a51754a815fecfbdd4aaa35e526dd1d352"
@@ -98,8 +102,8 @@ jobs:
             echo "::error::Unsupported value for the IAC_TOOL variable. Use cloudformation (default), or terraform for dev only."
             exit 1
           fi
-          if [ "${DATA_STORE:-postgres}" != "postgres" ] && [ "$DATA_STORE:$TARGET:$IAC_TOOL" != "dynamodb:dev:cloudformation" ]; then
-            echo "::error::Unsupported value for the DATA_STORE variable. Use postgres (default), or dynamodb for dev with CloudFormation only."
+          if [ "${DATA_STORE:-postgres}" != "postgres" ] && [ "$DATA_STORE:$TARGET" != "dynamodb:dev" ]; then
+            echo "::error::Unsupported value for the DATA_STORE variable. Use postgres (default), or dynamodb for dev only."
             exit 1
           fi
           case "$TARGET" in
@@ -275,7 +279,10 @@ jobs:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
           TG_ROTATION_ZIP: ${{ github.workspace }}/.build/rotation/db-rotation.zip
         with:
-          units: ${{ env.TF_SECURITY_UNITS }} ${{ env.TF_APP_UNITS }} ${{ env.TF_PROXY_UNITS }} ${{ env.TF_LAST_UNITS }}
+          units: >-
+            ${{ env.TF_SECURITY_UNITS }} ${{ env.DATA_STORE == 'dynamodb' && env.TF_APP_UNITS_DYNAMODB || env.TF_APP_UNITS }}
+            ${{ env.DATA_STORE == 'postgres' && env.TF_PROXY_UNITS || '' }}
+            ${{ env.DATA_STORE == 'dynamodb' && env.TF_LAST_UNITS_DYNAMODB || env.TF_LAST_UNITS }}
           mode: review-only
 
       - name: "Terraform: security unit"
@@ -288,7 +295,7 @@ jobs:
           mode: deploy
 
       # Written only while a secret has no current value, so a rotated password is never overwritten. The names and
-      # the user are the defaults of database.yaml, as in the unit database.
+      # the user are the defaults of database.yaml, as in the unit database. DynamoDB has no application secret.
       - name: "Terraform: first values of the two secrets"
         if: ${{ env.IAC_TOOL == 'terraform' && !inputs.dry_run }}
         env:
@@ -296,8 +303,10 @@ jobs:
         run: |
           set -euo pipefail
           value() { jq -er ".$1.value" "$RUNNER_TEMP/tf/outputs/security.json"; }
-          python scripts/secret_seed.py --secret-id "$(value app_secret_name)" --key password --length 32 \
-            --field dbname=calculator --field username=calc_app
+          if [ "$DATA_STORE" = "postgres" ]; then
+            python scripts/secret_seed.py --secret-id "$(value app_secret_name)" --key password --length 32 \
+              --field dbname=calculator --field username=calc_app
+          fi
           python scripts/secret_seed.py --secret-id "$(value cursor_secret_name)" --key cursor_key --length 48
 
       # A session lasts one hour: the database and its proxy take most of the next step.
@@ -316,7 +325,7 @@ jobs:
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
         with:
-          units: ${{ env.TF_APP_UNITS }}
+          units: ${{ env.DATA_STORE == 'dynamodb' && env.TF_APP_UNITS_DYNAMODB || env.TF_APP_UNITS }}
           mode: deploy
 
       # The chart values: stack outputs plus ingress.securityGroupId (value of
@@ -592,7 +601,7 @@ jobs:
         run: python scripts/iac_owner_guard.py check --tool terraform --env "$ENVIRONMENT"
 
       - name: "Terraform: proxy target unit"
-        if: ${{ env.IAC_TOOL == 'terraform' }}
+        if: ${{ env.IAC_TOOL == 'terraform' && env.DATA_STORE == 'postgres' }}
         uses: ./.github/actions/tf-units
         env:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
@@ -603,7 +612,7 @@ jobs:
       # Terraform registers the target and returns; CloudFormation waits for it. Only State and Reason (fixed words)
       # are printed. "Re-run failed jobs" plans no change and waits again.
       - name: "Terraform: wait for the proxy target"
-        if: ${{ env.IAC_TOOL == 'terraform' }}
+        if: ${{ env.IAC_TOOL == 'terraform' && env.DATA_STORE == 'postgres' }}
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
@@ -652,7 +661,7 @@ jobs:
           SUPPORT_EMAIL: ${{ secrets.SUPPORT_EMAIL }}
           TG_ROTATION_ZIP: ${{ github.workspace }}/.build/rotation/db-rotation.zip
         with:
-          units: ${{ env.TF_LAST_UNITS }}
+          units: ${{ env.DATA_STORE == 'dynamodb' && env.TF_LAST_UNITS_DYNAMODB || env.TF_LAST_UNITS }}
           mode: deploy
 
       - name: Deploy the alarms stack

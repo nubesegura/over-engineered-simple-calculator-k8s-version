@@ -21,11 +21,13 @@ variable "alerts_topic_arn" {
 variable "instance_identifier" {
   type        = string
   description = "Identifier of the database instance."
+  default     = ""
 }
 
 variable "proxy_name" {
   type        = string
   description = "Name of the RDS Proxy."
+  default     = ""
 }
 
 variable "ingest_queue_name" {
@@ -87,4 +89,31 @@ variable "target_group_dimensions" {
     condition     = alltrue([for d in values(var.target_group_dimensions) : can(regex("^targetgroup/[A-Za-z0-9-]{1,32}/[0-9a-f]{16}$", d))])
     error_message = "each target group dimension must look like targetgroup/NAME/16 hexadecimal characters."
   }
+}
+
+variable "data_store" {
+  type        = string
+  description = "Data store of the application: postgres, or dynamodb (dev only)."
+  default     = "postgres"
+
+  validation {
+    condition     = contains(["postgres", "dynamodb"], var.data_store) && (var.data_store == "postgres" || var.env_type == "dev")
+    error_message = "data_store must be postgres, or dynamodb in dev only."
+  }
+}
+
+variable "history_table_name" {
+  type        = string
+  description = "Name of the history table (dynamodb only)."
+  default     = ""
+}
+
+variable "latency_p99_seconds_threshold" {
+  type        = number
+  description = "p99 response time in seconds above which the latency alarm fires."
+}
+
+variable "latency_low_sample_rule" {
+  type        = string
+  description = "What the latency alarm does with periods that hold too few requests: evaluate or ignore."
 }

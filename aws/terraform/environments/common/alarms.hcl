@@ -1,4 +1,4 @@
-# The 15 application alarms.
+# The application alarms.
 locals {
   # Mocks in a plan only when the caller asks (review-only, local previews): a deploy never plans with them.
   mock_commands = get_env("TG_ALLOW_MOCKS", "false") == "true" ? ["init", "validate", "plan", "show"] : ["init", "validate"]
@@ -38,6 +38,7 @@ dependency "security" {
 
 dependency "database" {
   config_path = "../database"
+  enabled     = local.env_vars.locals.data_store == "postgres"
   mock_outputs = {
     identifier = "rds-mock"
     proxy_name = "rdsp-mock"
@@ -54,7 +55,21 @@ dependency "storage" {
   mock_outputs_allowed_terraform_commands = local.mock_commands
 }
 
+dependency "history" {
+  config_path = "../history"
+  enabled     = local.env_vars.locals.data_store == "dynamodb"
+  mock_outputs = {
+    table_name = "tb-mock"
+  }
+  mock_outputs_allowed_terraform_commands = local.mock_commands
+}
+
 inputs = {
+  data_store                    = local.env_vars.locals.data_store
+  latency_p99_seconds_threshold = tonumber(local.env_vars.locals.parameters.LatencyP99SecondsThreshold)
+  latency_low_sample_rule       = local.env_vars.locals.parameters.LatencyLowSampleRule
+  history_table_name            = try(dependency.history.outputs.table_name, "")
+
   alb_5xx_threshold                      = tonumber(local.env_vars.locals.parameters.Alb5xxThreshold)
   rds_free_storage_bytes_threshold       = tonumber(local.env_vars.locals.parameters.RdsFreeStorageBytesThreshold)
   rds_connections_threshold              = tonumber(local.env_vars.locals.parameters.RdsConnectionsThreshold)
@@ -72,8 +87,8 @@ inputs = {
   }
 
   alerts_topic_arn       = dependency.security.outputs.alerts_topic_arn
-  instance_identifier    = dependency.database.outputs.identifier
-  proxy_name             = dependency.database.outputs.proxy_name
+  instance_identifier    = try(dependency.database.outputs.identifier, "")
+  proxy_name             = try(dependency.database.outputs.proxy_name, "")
   ingest_queue_name      = dependency.storage.outputs.ingest_queue_name
   dead_letter_queue_name = dependency.storage.outputs.dead_letter_queue_name
 }

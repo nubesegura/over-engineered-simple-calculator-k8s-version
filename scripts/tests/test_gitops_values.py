@@ -434,6 +434,23 @@ def test_each_store_publishes_and_keeps_only_its_own_keys(env: str, store: str, 
     assert written | removed == set(gv.PUBLISHED_KEYS) - (set(gv.DYNAMODB_KEYS) if env == "prod" else set())
 
 
+def test_the_terraform_path_takes_the_history_table_from_its_unit() -> None:
+    table = "tb-useast2-oecalc-eks-history-dev"
+    outputs = {**OUTPUTS, "history": {"table_name": table}}
+    environ = {**ENV, "DATA_STORE": "dynamodb"}
+    values = gv.collect_values(
+        FakeSource(outputs, PARAMETERS),
+        env="dev",
+        config=CONFIG,
+        environ=environ,
+        chart=CHART,
+        history=gv.TERRAFORM_HISTORY_OUTPUT,
+    )
+    assert values["app.historyTableName"] == table
+    components = Path(gv.REPO_ROOT, "aws", "terraform", "components")
+    assert 'output "table_name"' in (components / "history" / "outputs.tf").read_text(encoding="utf-8")
+
+
 def test_the_new_patterns_are_those_of_the_platform_and_a_wrong_store_or_table_is_refused() -> None:
     rules = gv.patterns("oecalc")
     assert rules["app.dataStore"].pattern == "^(dynamodb|postgres)$"

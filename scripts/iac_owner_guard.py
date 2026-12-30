@@ -10,6 +10,10 @@ detects which tool owns the environment from what exists (no marker tag):
 * Terraform owns it when the state object of any Terragrunt unit exists and holds at least one managed
   resource. The state is read only to count resources; its content is never printed or kept.
 
+Kept stacks (the DynamoDB history) never decide the owner, but with DATA_STORE=dynamodb their table belongs to one
+tool too: check refuses Terraform while the history stack exists, and CloudFormation while the state of the history
+unit holds resources (exit 2).
+
 Subcommands:
 
     check --tool T --env E   used before a deploy or a plan with tool T (deploy.yml passes cloudformation)
@@ -42,10 +46,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NoReturn, TextIO
 
@@ -101,6 +106,8 @@ class Config:
     key_pattern: str | None
     stacks: list[str]
     units: list[str]
+    kept_stacks: list[str]
+    kept_units: list[str]
 
 
 def load_config(stacks_file: Path, env: str) -> Config:
@@ -108,6 +115,7 @@ def load_config(stacks_file: Path, env: str) -> Config:
         data = json.loads(stacks_file.read_text(encoding="utf-8"))
         entries = data["environments"][env]
         state = data.get("terraformState", {}).get(env)
+        kept = data.get("keptStacks", {}).get(env, [])
         return Config(
             region=data["region"],
             repository=data["repository"],
@@ -115,6 +123,8 @@ def load_config(stacks_file: Path, env: str) -> Config:
             key_pattern=None if state is None else state["keyPattern"],
             stacks=[entry["stack"] for entry in entries],
             units=[entry["unit"] for entry in entries],
+            kept_stacks=[entry["stack"] for entry in kept],
+            kept_units=[entry["unit"] for entry in kept],
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise GuardError(f"cannot read {stacks_file.name}: {exc}") from exc
@@ -242,6 +252,19 @@ def decide(tool: str, env: str, cfn_present: bool, tf_present: bool) -> tuple[in
     return EXIT_OTHER_TOOL, message
 
 
+def history_holder(tool: str, env: str, stacks_file: Path, profile: str | None) -> str | None:
+    """Why --tool may not touch the history table now (DATA_STORE=dynamodb only), or None."""
+    if os.environ.get("DATA_STORE", "").strip() != "dynamodb":
+        return None
+    config = load_config(stacks_file, env)
+    if tool == "terraform":
+        if cloudformation_stacks_present(replace(config, stacks=config.kept_stacks), profile):
+            return "The CloudFormation stack history still holds the table: hand it over before Terraform deploys."
+    elif terraform_units_with_resources(replace(config, units=config.kept_units), env, profile):
+        return "The Terraform state of the unit history still holds the table: CloudFormation may not deploy it."
+    return None
+
+
 def detect_owner(stacks: list[tuple[str, str]], units: list[tuple[str, int]]) -> str:
     if stacks and units:
         return "both"
@@ -266,11 +289,14 @@ def _report(env: str, stacks: list[tuple[str, str]], units: list[tuple[str, int]
 def command_check(args: argparse.Namespace) -> int:
     try:
         stacks, units = _inspect(args.env, args.stacks_file, args.profile)
+        held = history_holder(args.tool, args.env, args.stacks_file, args.profile)
     except GuardError as exc:
         print(f"::error::Owner guard cannot determine the owner of {args.env}: {exc}. Failing closed.")
         return EXIT_UNREADABLE
     _report(args.env, stacks, units, sys.stdout)
     code, message = decide(args.tool, args.env, bool(stacks), bool(units))
+    if code == EXIT_ALLOWED and held:
+        code, message = EXIT_OTHER_TOOL, held
     print(message if code == EXIT_ALLOWED else f"::error::{message}")
     return code
 

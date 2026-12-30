@@ -16,6 +16,8 @@ variables {
   rds_cpu_percent_threshold              = 80
   rds_freeable_memory_bytes_threshold    = 134217728
   queue_oldest_message_seconds_threshold = 900
+  latency_p99_seconds_threshold          = 1
+  latency_low_sample_rule                = "evaluate"
   load_balancer_dimension                = "app/mock/0000000000000000"
   target_group_dimensions = {
     add     = "targetgroup/add/0000000000000000"
@@ -83,5 +85,45 @@ run "fifteen_alarms" {
       { "ingest-dlq" = { QueueName = var.dead_letter_queue_name }, "ingest-queue-age" = { QueueName = var.ingest_queue_name } },
     ))
     error_message = "Each alarm watches its own target."
+  }
+}
+
+run "latency_alarm" {
+  command = apply
+
+  assert {
+    condition = (
+      length(output.alarm_names) == 16 &&
+      aws_cloudwatch_metric_alarm.latency_p99.alarm_name == "alrm-useast2-oecalc-eks-latency-p99-dev" &&
+      aws_cloudwatch_metric_alarm.latency_p99.extended_statistic == "p99" && aws_cloudwatch_metric_alarm.latency_p99.metric_name == "TargetResponseTime" &&
+      aws_cloudwatch_metric_alarm.latency_p99.evaluate_low_sample_count_percentiles == "evaluate" &&
+      aws_cloudwatch_metric_alarm.latency_p99.period == 300 && aws_cloudwatch_metric_alarm.latency_p99.evaluation_periods == 3 &&
+      aws_cloudwatch_metric_alarm.latency_p99.datapoints_to_alarm == 2 && aws_cloudwatch_metric_alarm.latency_p99.threshold == 1 &&
+      aws_cloudwatch_metric_alarm.latency_p99.comparison_operator == "GreaterThanThreshold" &&
+      aws_cloudwatch_metric_alarm.latency_p99.treat_missing_data == "notBreaching" &&
+      aws_cloudwatch_metric_alarm.latency_p99.dimensions == tomap({ LoadBalancer = var.load_balancer_dimension }) &&
+      aws_cloudwatch_metric_alarm.latency_p99.alarm_actions == toset([var.alerts_topic_arn])
+    )
+    error_message = "The latency alarm must equal alarms.yaml."
+  }
+}
+
+run "dynamodb_alarms" {
+  command = apply
+
+  variables {
+    data_store          = "dynamodb"
+    instance_identifier = ""
+    proxy_name          = ""
+    history_table_name  = "tb-useast2-oecalc-eks-history-dev"
+  }
+
+  assert {
+    condition = length(output.alarm_names) == 12 && alltrue([for name, metric in { read = "ReadThrottleEvents", write = "WriteThrottleEvents" } : (
+      local.alarms["history-${name}-throttles"].metric.metric_name == metric &&
+      local.alarms["history-${name}-throttles"].metric.dimensions.TableName == var.history_table_name &&
+      local.alarms["history-${name}-throttles"].threshold == 0
+    )]) && !anytrue([for k in keys(local.alarms) : startswith(k, "rds-") || startswith(k, "proxy-")])
+    error_message = "12 alarms: the table throttles instead of the database and the proxy."
   }
 }
