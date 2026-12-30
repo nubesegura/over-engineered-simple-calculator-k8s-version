@@ -131,3 +131,27 @@ run "queues_bucket_and_role" {
     error_message = "The worker reaches its queue, its four prefixes and the key through the named services only."
   }
 }
+
+run "dynamodb_worker" {
+  command = apply
+
+  variables {
+    data_store        = "dynamodb"
+    app_secret_arn    = ""
+    history_table_arn = "arn:aws:dynamodb:us-east-2:111122223333:table/tb-useast2-oecalc-eks-history-dev"
+    history_key_arn   = "arn:aws:kms:us-east-2:111122223333:key/00000000-0000-0000-0000-000000000001"
+    history_key_alias = "alias/kms-useast2-oecalc-eks-history-dev"
+  }
+
+  assert {
+    condition = (
+      module.ingest_queue.effective_settings.visibility_timeout == 900 &&
+      join(",", module.ingest_identity.effective_settings.policy_document.Statement[*].Sid) == join(",", [
+        "PublishToTheAlertsTopic", "UseTheDataKeyThroughSns", "ReceiveFromTheIngestQueue", "ReadAndRemoveIncomingFiles",
+        "WriteResultsAndMovedFiles", "ListTheFourPrefixes", "UseTheDataKeyThroughSqs", "UseTheDataKeyThroughS3",
+        "UseTheHistoryTable", "DecryptTheHistoryTableThroughDynamoDb",
+      ])
+    )
+    error_message = "Longer visibility and the history table instead of the database secret."
+  }
+}

@@ -6,6 +6,7 @@ name: CI
 on:
   pull_request:
   push:
+    branches: [develop, main] # a work branch is checked by its pull request
   workflow_call: # reused by the deploy workflows (M4.5)
 
 permissions:
@@ -28,7 +29,8 @@ env:
   TERRAGRUNT_VERSION: "1.1.5"
   TERRAGRUNT_SHA256: "ffc9a19a2eeb5bd9d8dcf8fb7ce3f2a51754a815fecfbdd4aaa35e526dd1d352"
   # postgres:17.11 pinned by the digest of its multi-architecture manifest (resolved from Docker Hub, 2026-10).
-  # Pulled from the ECR Public mirror of the Docker official image (same digest) to avoid Docker Hub anonymous pull limits.
+  # Pulled from the ECR Public mirror of the Docker official image (same digest) to avoid Docker Hub anonymous pull limits;
+  # Docker Hub is the second registry when the mirror refuses the pull.
   POSTGRES_IMAGE: "public.ecr.aws/docker/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
 
 jobs:
@@ -57,21 +59,6 @@ jobs:
     name: Python core (lint, types, layering, tests with PostgreSQL, audit)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        # Same image as POSTGRES_IMAGE above (service images cannot read the workflow env).
-        image: public.ecr.aws/docker/library/postgres:17.11@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
-        env:
-          # The tests read pg_authid and use SET ROLE: they need the SUPERUSER of the service (postgres).
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci-only-password # throwaway database of this job; nothing real
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       TEST_DATABASE_URL: postgresql://postgres:ci-only-password@localhost:5432/postgres
     steps:
@@ -84,6 +71,25 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: src/backend/calculator_core/requirements-dev.txt
+
+      # Two registries, same digest: a pull limit of one of them must not stop a deployment. The password is that of a
+      # throwaway database of this job (nothing real); the tests need the SUPERUSER (postgres).
+      - name: Start PostgreSQL
+        run: |
+          set -euo pipefail
+          image="$POSTGRES_IMAGE"
+          if ! docker pull --quiet "$image"; then
+            image="docker.io/${POSTGRES_IMAGE#public.ecr.aws/docker/}"
+            docker pull --quiet "$image"
+          fi
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=ci-only-password "$image" > /dev/null
+          for _ in $(seq 60); do
+            if docker exec postgres pg_isready -q -h localhost -U postgres; then exit 0; fi
+            sleep 1
+          done
+          docker logs postgres
+          exit 1
 
       - name: Ruff, mypy, layering, tests with PostgreSQL and dependency audit
         run: bash scripts/ci_local.sh python-core

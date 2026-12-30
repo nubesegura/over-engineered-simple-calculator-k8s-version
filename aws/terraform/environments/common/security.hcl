@@ -1,4 +1,4 @@
-# Data key, alerts topic and the two application secrets.
+# Data key, alerts topic, log group of the pods and the application secrets.
 locals {
   env_vars = read_terragrunt_config(find_in_parent_folders("env.hcl"))
 
@@ -15,6 +15,10 @@ terraform {
 }
 
 inputs = {
+  data_store              = local.env_vars.locals.data_store
+  log_retention_days      = tonumber(local.env_vars.locals.parameters.LogRetentionDays)
+  log_deletion_protection = tobool(local.env_vars.locals.parameters.LogDeletionProtection)
+
   kms_deletion_window_days    = tonumber(local.env_vars.locals.parameters.KmsDeletionWindowDays)
   secret_recovery_window_days = local.env_vars.locals.secret_recovery_window_days
   alert_email                 = local.alert_email

@@ -34,8 +34,8 @@ GitHub environment variables: `AWS_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_APP
 
 | Variable | Values | Limits |
 |---|---|---|
-| `DATA_STORE` | `postgres` (default), `dynamodb` | `dynamodb` only in `dev` with CloudFormation |
-| `IAC_TOOL` | `cloudformation` (default), `terraform` | `terraform` only in `dev`; see [ADR 0001](adr/0001-terraform-central-blocks.md). The Terraform path is written, on hold and has never been deployed |
+| `DATA_STORE` | `postgres` (default), `dynamodb` | `dynamodb` only in `dev` |
+| `IAC_TOOL` | `cloudformation` (default), `terraform` | `terraform` only in `dev`; see [ADR 0001](adr/0001-terraform-central-blocks.md). The Terraform path is written and has never been deployed |
 
 Secrets: `ROLE_ARN`, `AWS_ACCOUNT_ID`, `SUPPORT_EMAIL`, `GITOPS_APP_PRIVATE_KEY`. Per-environment values are in `aws/parameters/<env>.json`.
 

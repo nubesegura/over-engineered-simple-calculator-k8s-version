@@ -104,3 +104,34 @@ run "three_roles" {
     error_message = "Only history reads the cursor key; publishing uses the key through SNS."
   }
 }
+
+run "dynamodb_roles" {
+  command = apply
+
+  variables {
+    data_store        = "dynamodb"
+    app_secret_arn    = ""
+    master_secret_arn = ""
+    history_table_arn = "arn:aws:dynamodb:us-east-2:111122223333:table/tb-useast2-oecalc-eks-history-dev"
+    history_key_arn   = "arn:aws:kms:us-east-2:111122223333:key/00000000-0000-0000-0000-000000000001"
+    history_key_alias = "alias/kms-useast2-oecalc-eks-history-dev"
+  }
+
+  assert {
+    condition = join(";", [for name, role in module.workload : "${name}=${join(",", role.effective_settings.policy_document.Statement[*].Sid)}"]) == join(";", [
+      "calc=PublishToTheAlertsTopic,UseTheDataKeyThroughSns,UseTheHistoryTable,DecryptTheHistoryTableThroughDynamoDb",
+      "history=ReadTheCursorSecret,DecryptTheSecretThroughSecretsManager,PublishToTheAlertsTopic,UseTheDataKeyThroughSns,UseTheHistoryTable,DecryptTheHistoryTableThroughDynamoDb",
+    ]) && output.migrate_role_arn == ""
+    error_message = "No migrate role and no database secret with dynamodb."
+  }
+
+  assert {
+    condition = (
+      module.workload["calc"].effective_settings.policy_document.Statement[2].Action == "dynamodb:PutItem" &&
+      module.workload["history"].effective_settings.policy_document.Statement[4].Action == "dynamodb:Query" &&
+      module.workload["calc"].effective_settings.policy_document.Statement[2].Resource == var.history_table_arn &&
+      module.workload["calc"].effective_settings.policy_document.Statement[3].Resource == var.history_key_arn
+    )
+    error_message = "One table action per role, and the history key."
+  }
+}

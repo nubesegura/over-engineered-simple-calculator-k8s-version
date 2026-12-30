@@ -2,7 +2,7 @@ name: Google custom rules scan
 
 # Runs the organization custom Checkov rules on gcp/, like custom-rules-scan.yml on aws/: in this repository's own job,
 # because a public repository cannot call a reusable workflow of a private one, with the tool of the rules repository at
-# a pinned commit. Every github.* value reaches the shell only through env: variables.
+# its newest version (main). Every github.* value reaches the shell only through env: variables.
 
 on:
   push:
@@ -17,8 +17,7 @@ permissions:
 
 env:
   RULES_REPOSITORY: nubesegura/nubesegura-checkov-custom-rules
-  RULES_COMMIT: 698ec0039d0ea1c6c3c3a5558e38c0a38069d579 # v1.2.1
-  RULES_DISPLAY: v1.2.1
+  RULES_REF: main # always the newest rules, on purpose: a fixed version hides new controls
   SCAN_DIRECTORY: gcp
   BRANCH_ENVIRONMENTS: develop=dev,main=prod
 
@@ -37,7 +36,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ env.RULES_REPOSITORY }}
-          ref: ${{ env.RULES_COMMIT }}
+          ref: ${{ env.RULES_REF }}
           token: ${{ secrets.CHECKOV_RULES_READ_TOKEN }}
           path: checkov-custom-rules
           persist-credentials: false
@@ -91,6 +90,6 @@ jobs:
             --repo="$REPOSITORY" \
             --branch="$BRANCH" \
             --event="$EVENT_NAME" \
-            --rules-ref="$RULES_DISPLAY" \
+            --rules-ref="$RULES_REF@$(git rev-parse --short HEAD)" \
             --notice="$NOTICE" \
             --exceptions exceptions.yaml

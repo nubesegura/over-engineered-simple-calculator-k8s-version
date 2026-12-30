@@ -105,6 +105,8 @@ TERRAFORM_OUTPUT_KEYS: dict[str, tuple[str, str]] = {
     "ingest.queueUrl": ("storage", "ingest_queue_url"),
     "ingest.bucketName": ("storage", "ingest_bucket_name"),
 }
+# The history table (dynamodb only): stack output, unit output
+HISTORY_OUTPUT, TERRAFORM_HISTORY_OUTPUT = ("history", "TableName"), ("history", "table_name")
 # Chart keys that exist only with one data store
 POSTGRES_KEYS = ("app.appSecretArn", "app.masterSecretArn", "app.dbHost", "app.dbInstanceHost", "app.dbName")
 DYNAMODB_KEYS = ("app.dataStore", "app.historyTableName")
@@ -222,6 +224,7 @@ def collect_values(
     environ: Mapping[str, str],
     chart: Mapping[str, Any],
     keys: Mapping[str, tuple[str, str]] = OUTPUT_KEYS,
+    history: tuple[str, str] = HISTORY_OUTPUT,
 ) -> dict[str, str]:
     """Every chart value of this deployment, each one checked; ValuesError names the first problem."""
     parameters = config["Parameters"]
@@ -234,7 +237,7 @@ def collect_values(
     values: dict[str, str] = {}
     if data_store(env, environ) == DYNAMODB:
         keys = {key: value for key, value in keys.items() if key not in POSTGRES_KEYS}
-        keys = {**keys, "app.historyTableName": ("history", "TableName")}
+        keys = {**keys, "app.historyTableName": history}
         values["app.dataStore"] = DYNAMODB
     for key, (unit, output) in keys.items():
         found = source.output(unit, output)
@@ -404,12 +407,13 @@ def main(
         active = clients or make_clients(args.env, env_vars.get("AWS_REGION") or DEFAULT_REGION)
         if args.command == "publish":
             chart = yaml.safe_load(CHART_VALUES.read_text(encoding="utf-8"))
-            source, keys = active.source, OUTPUT_KEYS
+            source, keys, history = active.source, OUTPUT_KEYS, HISTORY_OUTPUT
             if args.outputs_dir:
-                if data_store(args.env, env_vars) != POSTGRES:
-                    raise ValuesError("the Terraform path has PostgreSQL only")
                 source, keys = OutputsSource(args.outputs_dir, active.source), TERRAFORM_OUTPUT_KEYS
-            values = collect_values(source, env=args.env, config=config, environ=env_vars, chart=chart, keys=keys)
+                history = TERRAFORM_HISTORY_OUTPUT
+            values = collect_values(
+                source, env=args.env, config=config, environ=env_vars, chart=chart, keys=keys, history=history
+            )
             tags = dict(zip(TAG_KEYS, (env_vars.get(k, "") for k in TAG_ENVIRONMENT_KEYS), strict=True))
             for name in publish_values(active.ssm, args.env, context, values, tags):
                 print(f"Published {name}")

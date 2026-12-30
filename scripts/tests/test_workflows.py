@@ -291,6 +291,13 @@ def test_ci_uses_the_working_sam_config_form_and_no_stale_access_log_value() -> 
     assert "ingress.backendSecurityGroupId" in body
 
 
+def test_ci_pulls_postgres_from_a_second_registry_and_runs_on_push_only_on_the_main_branches() -> None:
+    assert triggers(load("ci.yml"))["push"] == {"branches": ["develop", "main"]}
+    start = next(s for s in load("ci.yml")["jobs"]["python-core"]["steps"] if s.get("name") == "Start PostgreSQL")
+    assert "docker.io/${POSTGRES_IMAGE#public.ecr.aws/docker/}" in start["run"]
+    assert "@sha256:" in load("ci.yml")["env"]["POSTGRES_IMAGE"]
+
+
 def test_ci_has_the_application_jobs_and_none_of_the_platform_ones() -> None:
     jobs = load("ci.yml")["jobs"]
     assert set(jobs) == {"iac", "python-core", "chart", "image", "terraform"}
@@ -413,9 +420,14 @@ def test_the_data_store_is_checked_first_and_the_postgres_stacks_run_only_with_p
     for name in ("deploy", "status-calculator"):
         assert jobs[name]["env"]["DATA_STORE"] == "${{ vars.DATA_STORE || 'postgres' }}", name
     first = steps(jobs["deploy"])[0]["run"]
-    assert '"$DATA_STORE:$TARGET:$IAC_TOOL" != "dynamodb:dev:cloudformation"' in first
+    assert '"$DATA_STORE:$TARGET" != "dynamodb:dev"' in first
     proxy = steps(jobs["status-calculator"])[step_index(jobs["status-calculator"], '--only "$PROXY_UNIT"')]
     assert "env.DATA_STORE == 'postgres'" in proxy["if"]
+    named = {s.get("name"): s for name in ("deploy", "status-calculator") for s in steps(jobs[name])}
+    for step in ("Terraform: proxy target unit", "Terraform: wait for the proxy target"):
+        assert "env.DATA_STORE == 'postgres'" in named[step]["if"], step
+    seed = named["Terraform: first values of the two secrets"]["run"]
+    assert seed.index('if [ "$DATA_STORE" = "postgres" ]') < seed.index("app_secret_name") < seed.index("\nfi\n")
 
 
 def test_the_removal_scope_never_disables_the_application_and_renews_before_the_database() -> None:

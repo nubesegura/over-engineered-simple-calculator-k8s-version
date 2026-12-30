@@ -495,5 +495,8 @@ def test_the_history_stack_table_and_key_are_kept_on_purpose_only_with_a_usable_
     assert run_main() == code
     out = capsys.readouterr().out
     assert ("Kept on purpose: 3" in out and "LEFT OVER: 0" in out) is (state == "Enabled")
+    if state == "Enabled":  # Terraform: no stack, the table and the key
+        account.tagged = account.tagged[1:]
+        assert run_main() == 0 and "Kept on purpose: 2" in capsys.readouterr().out
     account.tagged = [f"arn:aws:dynamodb:us-east-2:{ACCT}:table/tb-useast2-oecalc-eks-other-dev"]
     assert run_main() == 1  # anything else is still left over

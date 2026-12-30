@@ -3,6 +3,7 @@ description: >-
   For each unit, in the given order: saved Terragrunt plan, check of the plan JSON (check.jq) and apply of exactly that
   plan. Never `run --all`. Tool output goes to files that stay on the runner; only action, address and type of each
   change and the masked error lines reach the public log. Outputs of applied units are left in $RUNNER_TEMP/tf/outputs.
+  Before the plan of the unit history, a table that already exists is looked up, to import it and its key.
   Needs AWS credentials, Terraform, Terragrunt and the environment the unit files read.
 
 inputs:
@@ -66,6 +67,21 @@ runs:
         for unit in $UNITS; do
           plan="$work/$unit.tfplan"
           log="$work/$unit.log"
+          # A table outside the state must be imported with its key: planning without them would create a second key
+          # and then fail on the table. Any read error other than "not found" stops the run.
+          if [ "$unit" = "history" ] && [ "$destroy" = "false" ]; then
+            naming=$(jq -er '.Parameters | "\(.RegionCode)-\(.Context)"' aws/parameters/dev.json)
+            table="tb-$naming-eks-history-dev"
+            export HISTORY_TABLE_NAME="" HISTORY_KEY_ARN=""
+            if key=$(aws dynamodb describe-table --region us-east-2 --table-name "$table" \
+              --query Table.SSEDescription.KMSMasterKeyArn --output text 2> "$log"); then
+              [[ "$key" == arn:*:key/* ]] || { echo "::error::The history table has no key of its own to import"; exit 1; }
+              echo "::add-mask::$key"
+              export HISTORY_TABLE_NAME="$table" HISTORY_KEY_ARN="$key"
+            elif ! grep -q ResourceNotFoundException "$log"; then
+              fail "the read of the history table"
+            fi
+          fi
           tg plan -input=false -no-color "${plan_flags[@]}" -out="$plan" > "$log" 2>&1 || fail "the plan"
           tg show -json "$plan" > "$plan.json" 2> "$log" || fail "the plan rendering"
           [ -s "$plan.json" ] || fail "the plan rendering"

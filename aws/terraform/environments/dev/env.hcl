@@ -9,6 +9,9 @@ locals {
   parameters     = local.parameter_file.Parameters
   tags           = local.parameter_file.Tags
 
+  # Data store of the application, the same variable the pipeline and CloudFormation use. Unset means postgres.
+  data_store = get_env("DATA_STORE", "") == "" ? "postgres" : get_env("DATA_STORE", "")
+
   # Permissions boundary that every role carries (owned by the account baseline, never created here).
   permissions_boundary_name = "iamp-useast2-baseline-boundary-org"
 
