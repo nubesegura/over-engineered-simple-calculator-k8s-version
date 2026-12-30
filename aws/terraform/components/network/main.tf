@@ -33,7 +33,7 @@ locals {
 }
 
 module "database" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/security-group?ref=v0.9.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/security-group?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
@@ -46,7 +46,7 @@ module "database" {
 }
 
 module "proxy" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/security-group?ref=v0.9.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/security-group?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
@@ -60,7 +60,7 @@ module "proxy" {
 }
 
 module "rotation" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/security-group?ref=v0.9.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/security-group?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code

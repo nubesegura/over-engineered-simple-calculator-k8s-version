@@ -17,7 +17,7 @@ locals {
 }
 
 module "key" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/kms-key?ref=v0.9.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/kms-key?ref=v1.0.0"
 
   context          = var.context
   region_code      = var.region_code
@@ -35,7 +35,7 @@ module "key" {
 }
 
 module "alerts" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/sns-topic?ref=v0.9.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/sns-topic?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
@@ -49,7 +49,7 @@ module "alerts" {
 }
 
 module "app_secret" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/secretsmanager-secret?ref=v0.9.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/secretsmanager-secret?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
@@ -62,7 +62,7 @@ module "app_secret" {
 }
 
 module "cursor_secret" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/secretsmanager-secret?ref=v0.9.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/secretsmanager-secret?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
