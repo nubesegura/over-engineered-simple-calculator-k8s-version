@@ -1,0 +1,38 @@
+{{- /*
+Exact paths of every HTTP workload on the host of the application. The pods check the sign-in token and answer the
+CORS preflight. Fields equal to the API defaults are written out: Argo CD would report them as a difference.
+*/}}
+{{- $v := .Values.calculator }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: calculator
+  namespace: {{ $v.namespace.name }}
+  labels:
+    {{- include "calc.labels" (dict "root" . "name" "calculator" "component" "route") | nindent 4 }}
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ required "gateway.name is required" .Values.gateway.name }}
+      namespace: {{ required "gateway.namespace is required" .Values.gateway.namespace }}
+      sectionName: {{ required "gateway.sectionName is required" .Values.gateway.sectionName }}
+  hostnames:
+    - {{ required "gateway.hostname is required" .Values.gateway.hostname | quote }}
+  rules:
+    {{- range $name, $w := $v.workloads }}
+    {{- if eq $w.kind "http" }}
+    - matches:
+        {{- range $w.routes }}
+        - path:
+            type: Exact
+            value: {{ . }}
+        {{- end }}
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: {{ $name }}
+          port: {{ $v.service.port }}
+          weight: 1
+    {{- end }}
+    {{- end }}

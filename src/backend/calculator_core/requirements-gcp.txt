@@ -1,0 +1,44 @@
+# Runtime dependencies of the Google Cloud image, pinned with == (transitives included). No AWS SDK.
+# Why each direct one: starlette+uvicorn (ASGI entrypoints), psycopg+psycopg-binary+psycopg-pool (PostgreSQL),
+# cryptography (self-signed certificate, RSA keys), pyjwt (check of the sign-in token), google-auth with
+# requests (access tokens for the database), google-cloud-firestore, -storage, -pubsub and -secret-manager.
+# Pins shared with requirements.txt must be equal: requirements-dev.txt installs both files together.
+anyio==4.15.1
+certifi==2026.10.18
+cffi==2.1.1
+charset-normalizer==3.5.2
+click==8.5.0
+cryptography==50.0.2
+google-api-core==2.46.2
+google-auth==2.63.7
+google-cloud-core==2.9.2
+google-cloud-firestore==2.34.3
+google-cloud-pubsub==2.44.1
+google-cloud-secret-manager==2.34.0
+google-cloud-storage==3.18.2
+google-crc32c==1.9.1
+google-resumable-media==2.11.1
+googleapis-common-protos==1.76.0
+grpc-google-iam-v1==0.14.6
+grpcio==1.86.1
+grpcio-status==1.86.1
+h11==0.16.0
+idna==3.20
+opentelemetry-api==1.46.2
+opentelemetry-sdk==1.46.2
+opentelemetry-semantic-conventions==0.67b2
+proto-plus==1.29.0
+protobuf==7.37.1
+psycopg==3.3.6
+psycopg-binary==3.3.6
+psycopg-pool==3.3.3
+pyasn1==0.6.5
+pyasn1-modules==0.4.2
+pycparser==3.0
+pyjwt==2.15.1
+requests==2.34.2
+starlette==1.7.0
+typing-extensions==4.16.0
+tzdata==2026.5
+urllib3==2.8.0
+uvicorn==0.54.0

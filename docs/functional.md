@@ -71,6 +71,25 @@ The history lives in PostgreSQL or, in `dev` only, in DynamoDB. The API is the s
 | Sending the same rows again | No duplicates | No duplicates |
 | History after changing store | Not copied | Not copied |
 
+## Google Cloud version
+
+The same calculator for Google Cloud. **It is built and tested only locally; it has never been deployed.** Everything above applies to it, with these differences:
+
+| Subject | On Google Cloud |
+|---|---|
+| Prefixes | `/api/v1` and `/api/gke/v1`. `/api/eks/v1` does not exist |
+| `backend` in the answer | `gke` |
+| Users | The same Cognito users and tokens |
+| Request without a valid token | The application itself answers 401 in the JSON error shape, with the code `UNAUTHORIZED` |
+| Cognito cannot be reached and no copy of its keys is valid | 503 `SERVICE_UNAVAILABLE`, with an alert. The request is never accepted |
+| Wrong route or method | An unknown path gets the 404 of the load balancer. A wrong method, without a token, gets 401 |
+| CSV file whose saving fails | Set aside after **five** attempts, not three: the minimum of the Google queue. The count is approximate |
+| Alerts | The limit of one e-mail every 5 minutes is for all the internal errors together, not for each type |
+| Data stores | Firestore in `dev`, PostgreSQL in `prod`. A CSV batch behaves as in the table above: Firestore like DynamoDB |
+| Encryption of the `dev` history | At rest, managed by Google |
+
+The history of each cloud is its own; nothing is copied between them. The removal of `dev` keeps the Firestore history. Deleting it is a separate step of the [Google runbook](runbook-gcp.md#delete-the-history-too).
+
 ## Removing the environment
 
 `dev` can be destroyed. PostgreSQL history, uploaded files and images are deleted with it. The DynamoDB history table and its key are kept, and the next deployment uses them again. See the [runbook](technical.md#runbook).

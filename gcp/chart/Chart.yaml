@@ -1,0 +1,12 @@
+apiVersion: v2
+name: calculator-gke
+description: Calculator backend on GKE - the shared calculator chart plus its route, health checks and Google settings
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+# The shared chart of this repository. Its version is not raised for Google changes: always the copy of the same commit.
+dependencies:
+  - name: calculator
+    version: 0.1.0
+    repository: file://../../chart

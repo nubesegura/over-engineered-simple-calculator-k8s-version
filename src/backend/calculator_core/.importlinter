@@ -12,7 +12,7 @@ layers =
     calculator_core.domain
 
 [importlinter:contract:core_is_pure]
-name = Domain and application must not depend on web, driver or AWS libraries
+name = Domain and application must not depend on web, driver, cloud or token libraries
 type = forbidden
 source_modules =
     calculator_core.domain
@@ -25,6 +25,10 @@ forbidden_modules =
     psycopg
     psycopg_pool
     cryptography
+    google
+    grpc
+    jwt
+    requests
 
 [importlinter:contract:inbound_independent]
 name = Inbound adapters must not depend on outbound adapters

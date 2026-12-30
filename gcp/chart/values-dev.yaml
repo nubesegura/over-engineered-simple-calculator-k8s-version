@@ -1,0 +1,4 @@
+# Environment values: dev (Firestore: no database address and no migration)
+calculator:
+  envType: dev
+  replicaCount: 1

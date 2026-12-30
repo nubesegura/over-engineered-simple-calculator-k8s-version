@@ -5,9 +5,10 @@ The container argument selects the workload of the single image.
 */}}
 {{- $ns := include "calc.namespace" . }}
 {{- $image := include "calc.image" . }}
+{{- $accounts := include "calc.accountNames" . | fromJsonArray }}
 {{- range $name, $w := .Values.workloads }}
 {{- if has $w.kind (list "http" "worker") }}
-{{- if not (has $w.serviceAccount $.Values.serviceAccounts) }}
+{{- if not (has $w.serviceAccount $accounts) }}
 {{- fail (printf "workload %s uses the unknown service account %s" $name $w.serviceAccount) }}
 {{- end }}
 {{- $replicas := int (default $.Values.replicaCount $w.replicas) }}
@@ -46,9 +47,13 @@ spec:
       serviceAccountName: {{ $w.serviceAccount }}
       automountServiceAccountToken: false
       enableServiceLinks: false
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: {{ ternary 30 (int $.Values.shutdown.gracePeriodSeconds) $worker }}
       securityContext:
         {{- include "calc.podSecurityContext" $ | nindent 8 }}
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       topologySpreadConstraints:
         - maxSkew: {{ $.Values.topologySpread.maxSkew }}
           topologyKey: topology.kubernetes.io/zone
@@ -67,12 +72,10 @@ spec:
             - name: https
               containerPort: {{ $.Values.service.port }}
               protocol: TCP
+          {{- end }}
           env:
-            {{- include "calc.env" $ | nindent 12 }}
-            {{- if eq $name "history" }}
-            - name: CURSOR_KEY_SECRET_ARN
-              value: {{ required "cursor.secretArn is required for the history workload" $.Values.cursor.secretArn | quote }}
-            {{- end }}
+            {{- include (printf "calc.%s.podEnv" $.Values.cloud) (dict "root" $ "name" $name "serviceAccount" $w.serviceAccount) | nindent 12 }}
+          {{- if not $worker }}
           readinessProbe:
             httpGet:
               path: {{ $.Values.probes.path }}
@@ -85,9 +88,12 @@ spec:
               port: https
               scheme: HTTPS
             {{- toYaml $.Values.probes.liveness | nindent 12 }}
-          {{- else }}
-          env:
-            {{- include "calc.workerEnv" $ | nindent 12 }}
+          {{- with $.Values.shutdown.preStopSleepSeconds }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ int . }}
+          {{- end }}
           {{- end }}
           resources:
             {{- include "calc.resources" (dict "root" $ "profile" $w.profile) | nindent 12 }}
@@ -118,6 +124,9 @@ spec:
       port: {{ $.Values.service.port }}
       targetPort: https
       protocol: TCP
+      {{- with $.Values.service.appProtocol }}
+      appProtocol: {{ . }}
+      {{- end }}
 {{- if gt $replicas 1 }}
 ---
 apiVersion: policy/v1

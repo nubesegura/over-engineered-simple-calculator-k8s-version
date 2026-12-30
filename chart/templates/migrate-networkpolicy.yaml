@@ -2,11 +2,10 @@
 Network policy of the migration job: Argo CD PreSync hook, wave -1 (after the service account, before the Job, which
 runs under default-deny-all and needs this egress: DNS, database, AWS APIs, credentials agent). It is a separate
 template and is NOT conditional on migrate.enabled. It selects only the migration pods and the job has no ingress.
-Egress rules are defined in networkpolicy.yaml (calc.egressRules).
+Egress rules are defined in networkpolicy.yaml (calc.aws.egressRules).
 */}}
 {{- if eq (include "calc.dataStore" .) "postgres" }}
 {{- $ns := include "calc.namespace" . }}
-{{- $_ := required "network.vpcCidr is required" .Values.network.vpcCidr }}
 {{- $_ := required "network.databaseCidrs is required (CIDRs of the private subnets of the proxy and the instance)" .Values.network.databaseCidrs }}
 {{- $egress := required "migrate needs a non-empty egress list" .Values.migrate.egress }}
 apiVersion: networking.k8s.io/v1
@@ -28,5 +27,5 @@ spec:
     - Ingress
     - Egress
   egress:
-    {{- include "calc.egressRules" (dict "root" . "egress" $egress) | nindent 4 }}
+    {{- include (printf "calc.%s.egressRules" .Values.cloud) (dict "root" . "egress" $egress) | nindent 4 }}
 {{- end }}

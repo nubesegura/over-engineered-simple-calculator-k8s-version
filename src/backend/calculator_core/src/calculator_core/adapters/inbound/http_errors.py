@@ -45,3 +45,18 @@ def input_error_response(error: InvalidInputError, request_id: str | None) -> JS
 
 def internal_error_response(request_id: str | None) -> JSONResponse:
     return error_response(500, "INTERNAL_ERROR", GENERIC_MESSAGE, request_id)
+
+
+def unauthorized_response(request_id: str | None) -> JSONResponse:
+    """One answer for every reason: the caller does not learn which check failed."""
+    return error_response(
+        401,
+        "UNAUTHORIZED",
+        "Authentication is required.",
+        request_id,
+        {"WWW-Authenticate": "Bearer"},
+    )
+
+
+def unavailable_response(request_id: str | None) -> JSONResponse:
+    return error_response(503, "SERVICE_UNAVAILABLE", "The service is not available.", request_id)

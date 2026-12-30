@@ -1,0 +1,1878 @@
+---
+# Source: calculator/templates/namespace.yaml
+# Pod Security Admission: restricted is enforced, audited and warned. Under Argo CD the values set namespace.create=false
+# and the platform registration creates the namespace with these labels before the Application exists, so Argo CD
+# never owns it, and removes it when the application is unregistered. The Helm ownership
+# annotations below only matter when the template is rendered with namespace.create=true (local rendering and the
+# chart tests); the keep policy stops Helm from deleting the namespace in that case.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: calculator
+  labels:
+    app.kubernetes.io/name: calculator
+    app.kubernetes.io/managed-by: Helm
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+  annotations:
+    meta.helm.sh/release-name: calculator
+    meta.helm.sh/release-namespace: calculator
+    helm.sh/resource-policy: keep
+---
+# Source: calculator/templates/migrate-networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: migrate-network
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: migrate-network
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: migrate
+      app.kubernetes.io/instance: calculator
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.30.11.0/24
+        - ipBlock:
+            cidr: 10.30.12.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Source: calculator/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: default-deny-all
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Source: calculator/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: add-network
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: add-network
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: add
+      app.kubernetes.io/instance: calculator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.30.1.0/24
+        - ipBlock:
+            cidr: 10.30.2.0/24
+      ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.30.11.0/24
+        - ipBlock:
+            cidr: 10.30.12.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Source: calculator/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: div-network
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: div-network
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: div
+      app.kubernetes.io/instance: calculator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.30.1.0/24
+        - ipBlock:
+            cidr: 10.30.2.0/24
+      ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.30.11.0/24
+        - ipBlock:
+            cidr: 10.30.12.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Source: calculator/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: history-network
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: history-network
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: history
+      app.kubernetes.io/instance: calculator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.30.1.0/24
+        - ipBlock:
+            cidr: 10.30.2.0/24
+      ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.30.11.0/24
+        - ipBlock:
+            cidr: 10.30.12.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Source: calculator/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingest-network
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: ingest-network
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ingest
+      app.kubernetes.io/instance: calculator
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.30.11.0/24
+        - ipBlock:
+            cidr: 10.30.12.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Source: calculator/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mul-network
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: mul-network
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mul
+      app.kubernetes.io/instance: calculator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.30.1.0/24
+        - ipBlock:
+            cidr: 10.30.2.0/24
+      ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.30.11.0/24
+        - ipBlock:
+            cidr: 10.30.12.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Source: calculator/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sub-network
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: sub-network
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sub
+      app.kubernetes.io/instance: calculator
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.30.1.0/24
+        - ipBlock:
+            cidr: 10.30.2.0/24
+      ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 10.30.11.0/24
+        - ipBlock:
+            cidr: 10.30.12.0/24
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.30.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Source: calculator/templates/migrate-serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: migrate
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: identity
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-2"
+automountServiceAccountToken: false
+---
+# Source: calculator/templates/serviceaccounts.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: calc
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: calc
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: identity
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+automountServiceAccountToken: false
+---
+# Source: calculator/templates/serviceaccounts.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: history
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: history
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: identity
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+automountServiceAccountToken: false
+---
+# Source: calculator/templates/serviceaccounts.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ingest
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: ingest
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: identity
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+automountServiceAccountToken: false
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: add
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: add
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: add
+    app.kubernetes.io/instance: calculator
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+      protocol: TCP
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: div
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: div
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: div
+    app.kubernetes.io/instance: calculator
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+      protocol: TCP
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: history
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: history
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: history
+    app.kubernetes.io/instance: calculator
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+      protocol: TCP
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: mul
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: mul
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mul
+    app.kubernetes.io/instance: calculator
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+      protocol: TCP
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: sub
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: sub
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: sub
+    app.kubernetes.io/instance: calculator
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+      protocol: TCP
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: add
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: add
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: add
+      app.kubernetes.io/instance: calculator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: add
+        app.kubernetes.io/instance: calculator
+        app.kubernetes.io/component: api
+        app.kubernetes.io/part-of: calculator
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: calculator-0.1.0
+    spec:
+      serviceAccountName: calc
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: add
+              app.kubernetes.io/instance: calculator
+      containers:
+        - name: add
+          image: "registry.example.invalid/calc/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "add"
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          env:
+            - name: AWS_REGION
+              value: "us-east-2"
+            - name: ENVIRONMENT
+              value: "dev"
+            - name: ALERTS_TOPIC_ARN
+              value: "arn:aws:sns:us-east-2:123456789012:example-alerts"
+            - name: APP_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-app"
+            - name: DB_HOST
+              value: "proxy.example.invalid"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: "calculator"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: SSL_ROOT_CERT
+              value: "/app/db-trust-bundle.pem"
+            - name: ALLOWED_ORIGIN
+              value: "https://dev.example.invalid"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: div
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: div
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: div
+      app.kubernetes.io/instance: calculator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: div
+        app.kubernetes.io/instance: calculator
+        app.kubernetes.io/component: api
+        app.kubernetes.io/part-of: calculator
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: calculator-0.1.0
+    spec:
+      serviceAccountName: calc
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: div
+              app.kubernetes.io/instance: calculator
+      containers:
+        - name: div
+          image: "registry.example.invalid/calc/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "div"
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          env:
+            - name: AWS_REGION
+              value: "us-east-2"
+            - name: ENVIRONMENT
+              value: "dev"
+            - name: ALERTS_TOPIC_ARN
+              value: "arn:aws:sns:us-east-2:123456789012:example-alerts"
+            - name: APP_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-app"
+            - name: DB_HOST
+              value: "proxy.example.invalid"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: "calculator"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: SSL_ROOT_CERT
+              value: "/app/db-trust-bundle.pem"
+            - name: ALLOWED_ORIGIN
+              value: "https://dev.example.invalid"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: history
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: history
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: history
+      app.kubernetes.io/instance: calculator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: history
+        app.kubernetes.io/instance: calculator
+        app.kubernetes.io/component: api
+        app.kubernetes.io/part-of: calculator
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: calculator-0.1.0
+    spec:
+      serviceAccountName: history
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: history
+              app.kubernetes.io/instance: calculator
+      containers:
+        - name: history
+          image: "registry.example.invalid/calc/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "history"
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          env:
+            - name: AWS_REGION
+              value: "us-east-2"
+            - name: ENVIRONMENT
+              value: "dev"
+            - name: ALERTS_TOPIC_ARN
+              value: "arn:aws:sns:us-east-2:123456789012:example-alerts"
+            - name: APP_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-app"
+            - name: DB_HOST
+              value: "proxy.example.invalid"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: "calculator"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: SSL_ROOT_CERT
+              value: "/app/db-trust-bundle.pem"
+            - name: ALLOWED_ORIGIN
+              value: "https://dev.example.invalid"
+            - name: CURSOR_KEY_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-cursor"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: ingest
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ingest
+      app.kubernetes.io/instance: calculator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ingest
+        app.kubernetes.io/instance: calculator
+        app.kubernetes.io/component: worker
+        app.kubernetes.io/part-of: calculator
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: calculator-0.1.0
+    spec:
+      serviceAccountName: ingest
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingest
+              app.kubernetes.io/instance: calculator
+      containers:
+        - name: ingest
+          image: "registry.example.invalid/calc/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "ingest"
+          env:
+            - name: AWS_REGION
+              value: "us-east-2"
+            - name: ENVIRONMENT
+              value: "dev"
+            - name: ALERTS_TOPIC_ARN
+              value: "arn:aws:sns:us-east-2:123456789012:example-alerts"
+            - name: APP_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-app"
+            - name: DB_HOST
+              value: "proxy.example.invalid"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: "calculator"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: SSL_ROOT_CERT
+              value: "/app/db-trust-bundle.pem"
+            - name: INGEST_QUEUE_URL
+              value: "https://sqs.us-east-2.amazonaws.com/123456789012/example-ingest"
+            - name: INGEST_BUCKET
+              value: "example-ingest-bucket"
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "384Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mul
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: mul
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mul
+      app.kubernetes.io/instance: calculator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mul
+        app.kubernetes.io/instance: calculator
+        app.kubernetes.io/component: api
+        app.kubernetes.io/part-of: calculator
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: calculator-0.1.0
+    spec:
+      serviceAccountName: calc
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mul
+              app.kubernetes.io/instance: calculator
+      containers:
+        - name: mul
+          image: "registry.example.invalid/calc/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "mul"
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          env:
+            - name: AWS_REGION
+              value: "us-east-2"
+            - name: ENVIRONMENT
+              value: "dev"
+            - name: ALERTS_TOPIC_ARN
+              value: "arn:aws:sns:us-east-2:123456789012:example-alerts"
+            - name: APP_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-app"
+            - name: DB_HOST
+              value: "proxy.example.invalid"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: "calculator"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: SSL_ROOT_CERT
+              value: "/app/db-trust-bundle.pem"
+            - name: ALLOWED_ORIGIN
+              value: "https://dev.example.invalid"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: calculator/templates/workloads.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sub
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: sub
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sub
+      app.kubernetes.io/instance: calculator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sub
+        app.kubernetes.io/instance: calculator
+        app.kubernetes.io/component: api
+        app.kubernetes.io/part-of: calculator
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: calculator-0.1.0
+    spec:
+      serviceAccountName: calc
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: sub
+              app.kubernetes.io/instance: calculator
+      containers:
+        - name: sub
+          image: "registry.example.invalid/calc/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "sub"
+          ports:
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+          env:
+            - name: AWS_REGION
+              value: "us-east-2"
+            - name: ENVIRONMENT
+              value: "dev"
+            - name: ALERTS_TOPIC_ARN
+              value: "arn:aws:sns:us-east-2:123456789012:example-alerts"
+            - name: APP_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-app"
+            - name: DB_HOST
+              value: "proxy.example.invalid"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: "calculator"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: SSL_ROOT_CERT
+              value: "/app/db-trust-bundle.pem"
+            - name: ALLOWED_ORIGIN
+              value: "https://dev.example.invalid"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: https
+              scheme: HTTPS
+            failureThreshold: 3
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: calculator/templates/hpa.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: add
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: add
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: add
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+# Source: calculator/templates/hpa.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: div
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: div
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: div
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+# Source: calculator/templates/hpa.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: history
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: history
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: history
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+# Source: calculator/templates/hpa.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: mul
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: mul
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: mul
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+# Source: calculator/templates/hpa.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: sub
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: sub
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: sub
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+# Source: calculator/templates/migrate-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate-1
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: migrate
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 100
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+        app.kubernetes.io/instance: calculator
+        app.kubernetes.io/component: migrate
+        app.kubernetes.io/part-of: calculator
+        app.kubernetes.io/managed-by: Helm
+        helm.sh/chart: calculator-0.1.0
+    spec:
+      restartPolicy: Never
+      serviceAccountName: migrate
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: "registry.example.invalid/calc/app@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          imagePullPolicy: IfNotPresent
+          args:
+            - migrate
+          env:
+            - name: AWS_REGION
+              value: "us-east-2"
+            - name: ENVIRONMENT
+              value: "dev"
+            - name: ALERTS_TOPIC_ARN
+              value: "arn:aws:sns:us-east-2:123456789012:example-alerts"
+            - name: APP_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:example-app"
+            - name: DB_HOST
+              value: "proxy.example.invalid"
+            - name: DB_PORT
+              value: "5432"
+            - name: DB_NAME
+              value: "calculator"
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: SSL_ROOT_CERT
+              value: "/app/db-trust-bundle.pem"
+            - name: ALLOWED_ORIGIN
+              value: "https://dev.example.invalid"
+            - name: MASTER_SECRET_ARN
+              value: "arn:aws:secretsmanager:us-east-2:123456789012:secret:rds!db-1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d-AbC123"
+            - name: MIGRATE_DEADLINE_SECONDS
+              value: "100"
+            - name: DB_INSTANCE_HOST
+              value: "instance.example.invalid"
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: calculator/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: calculator-a-preflight
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: calculator-a-preflight
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+  annotations:
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/backend-protocol: HTTPS
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTPS
+    alb.ingress.kubernetes.io/healthcheck-path: "/health"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-2:123456789012:certificate/example"
+    alb.ingress.kubernetes.io/security-groups: "sg-0123456789abcdef0,sg-0fedcba9876543210"
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "false"
+    alb.ingress.kubernetes.io/conditions.add: "[{\"field\":\"http-request-method\",\"httpRequestMethodConfig\":{\"Values\":[\"OPTIONS\"]}}]"
+    alb.ingress.kubernetes.io/conditions.div: "[{\"field\":\"http-request-method\",\"httpRequestMethodConfig\":{\"Values\":[\"OPTIONS\"]}}]"
+    alb.ingress.kubernetes.io/conditions.history: "[{\"field\":\"http-request-method\",\"httpRequestMethodConfig\":{\"Values\":[\"OPTIONS\"]}}]"
+    alb.ingress.kubernetes.io/conditions.mul: "[{\"field\":\"http-request-method\",\"httpRequestMethodConfig\":{\"Values\":[\"OPTIONS\"]}}]"
+    alb.ingress.kubernetes.io/conditions.sub: "[{\"field\":\"http-request-method\",\"httpRequestMethodConfig\":{\"Values\":[\"OPTIONS\"]}}]"
+spec:
+  ingressClassName: alb-calculator
+  rules:
+    - http:
+        paths:
+          - path: /api/v1/add
+            pathType: Exact
+            backend:
+              service:
+                name: add
+                port:
+                  number: 8443
+          - path: /api/eks/v1/add
+            pathType: Exact
+            backend:
+              service:
+                name: add
+                port:
+                  number: 8443
+          - path: /api/v1/div
+            pathType: Exact
+            backend:
+              service:
+                name: div
+                port:
+                  number: 8443
+          - path: /api/eks/v1/div
+            pathType: Exact
+            backend:
+              service:
+                name: div
+                port:
+                  number: 8443
+          - path: /api/v1/history
+            pathType: Exact
+            backend:
+              service:
+                name: history
+                port:
+                  number: 8443
+          - path: /api/eks/v1/history
+            pathType: Exact
+            backend:
+              service:
+                name: history
+                port:
+                  number: 8443
+          - path: /api/v1/mul
+            pathType: Exact
+            backend:
+              service:
+                name: mul
+                port:
+                  number: 8443
+          - path: /api/eks/v1/mul
+            pathType: Exact
+            backend:
+              service:
+                name: mul
+                port:
+                  number: 8443
+          - path: /api/v1/sub
+            pathType: Exact
+            backend:
+              service:
+                name: sub
+                port:
+                  number: 8443
+          - path: /api/eks/v1/sub
+            pathType: Exact
+            backend:
+              service:
+                name: sub
+                port:
+                  number: 8443
+---
+# Source: calculator/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: calculator-b-api
+  namespace: calculator
+  labels:
+    app.kubernetes.io/name: calculator-b-api
+    app.kubernetes.io/instance: calculator
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: calculator
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: calculator-0.1.0
+  annotations:
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/backend-protocol: HTTPS
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTPS
+    alb.ingress.kubernetes.io/healthcheck-path: "/health"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-2:123456789012:certificate/example"
+    alb.ingress.kubernetes.io/security-groups: "sg-0123456789abcdef0,sg-0fedcba9876543210"
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "false"
+    alb.ingress.kubernetes.io/jwt-validation: "{\"additionalClaims\":[{\"format\":\"single-string\",\"name\":\"aud\",\"values\":[\"exampleclientid123\"]},{\"format\":\"single-string\",\"name\":\"token_use\",\"values\":[\"id\"]}],\"issuer\":\"https://cognito-idp.us-east-2.amazonaws.com/us-east-2_ExamplePool\",\"jwksEndpoint\":\"https://cognito-idp.us-east-2.amazonaws.com/us-east-2_ExamplePool/.well-known/jwks.json\"}"
+spec:
+  ingressClassName: alb-calculator
+  rules:
+    - http:
+        paths:
+          - path: /api/v1/add
+            pathType: Exact
+            backend:
+              service:
+                name: add
+                port:
+                  number: 8443
+          - path: /api/eks/v1/add
+            pathType: Exact
+            backend:
+              service:
+                name: add
+                port:
+                  number: 8443
+          - path: /api/v1/div
+            pathType: Exact
+            backend:
+              service:
+                name: div
+                port:
+                  number: 8443
+          - path: /api/eks/v1/div
+            pathType: Exact
+            backend:
+              service:
+                name: div
+                port:
+                  number: 8443
+          - path: /api/v1/history
+            pathType: Exact
+            backend:
+              service:
+                name: history
+                port:
+                  number: 8443
+          - path: /api/eks/v1/history
+            pathType: Exact
+            backend:
+              service:
+                name: history
+                port:
+                  number: 8443
+          - path: /api/v1/mul
+            pathType: Exact
+            backend:
+              service:
+                name: mul
+                port:
+                  number: 8443
+          - path: /api/eks/v1/mul
+            pathType: Exact
+            backend:
+              service:
+                name: mul
+                port:
+                  number: 8443
+          - path: /api/v1/sub
+            pathType: Exact
+            backend:
+              service:
+                name: sub
+                port:
+                  number: 8443
+          - path: /api/eks/v1/sub
+            pathType: Exact
+            backend:
+              service:
+                name: sub
+                port:
+                  number: 8443

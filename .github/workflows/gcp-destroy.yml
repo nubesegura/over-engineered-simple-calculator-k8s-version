@@ -1,0 +1,171 @@
+name: Google Destroy
+
+# Removes the Google Cloud version. By hand only, never prod, one mode per run and in this order:
+#   list     (default) shows what would be removed and what is kept, saves that plan, prints its run number and a digest
+#   disable  switches the release off in the configuration repository and waits until the entrance has no route
+#   destroy  a later run with the repository name typed in "confirm" and the two values of a "list" of the same commit:
+#            repeats the wait and removes exactly what that run listed
+# Between disable and destroy, the application is removed from the platform repository. After a run that stopped, list
+# again: units already gone are skipped. The history and the keys are kept, and the next deployment uses them again.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment (prod is always refused)
+        type: choice
+        options: [dev, prod]
+        default: dev
+      mode:
+        description: list = only show; disable = switch the release off; destroy = remove
+        type: choice
+        options: [list, disable, destroy]
+        default: list
+      confirm:
+        description: "For disable and destroy: type the name of this repository"
+        type: string
+        required: false
+      preview_run:
+        description: "Only for destroy: number of the run in mode list"
+        type: string
+        required: false
+      plan_digest:
+        description: "Only for destroy: digest that the same run printed"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gcp-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # with pipefail: a guard that stops must not be hidden by the pipe
+
+env:
+  UNITS: values alarms storage cursor identity registry # never security nor history
+  PROTECTED_TYPES: >-
+    google_firestore_database google_sql_database_instance google_kms_key_ring google_kms_crypto_key
+  DEPLOY_ACCOUNT: sa-calc-deploy
+  APP: calculator-gke
+
+jobs:
+  request:
+    name: Check the request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refuse prod, other branches and a wrong confirmation
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          REF: ${{ github.ref }}
+          PREVIEW_RUN: ${{ inputs.preview_run }}
+          PLAN_DIGEST: ${{ inputs.plan_digest }}
+        run: |
+          [ "$ENVIRONMENT" = dev ] || { echo "::error::$ENVIRONMENT is never removed by a pipeline"; exit 1; }
+          [ "$REF" = refs/heads/develop ] || { echo "::error::dev is removed only from develop"; exit 1; }
+          if [ "$MODE" != list ] && [ "$CONFIRM" != "$REPO_NAME" ]; then
+            echo "::error::type the repository name in 'confirm'"; exit 1
+          fi
+          if [ "$MODE" = destroy ] && ! [[ "$PREVIEW_RUN" =~ ^[0-9]+$ && "$PLAN_DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::destroy needs preview_run and plan_digest, printed by the run in mode list"; exit 1
+          fi
+
+  disable:
+    name: Switch the release off
+    needs: request
+    if: inputs.mode == 'disable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Mint a token for the configuration repository (one hour)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.CONFIG_REPOSITORY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Clone the configuration repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.CONFIG_REPOSITORY }}
+          token: ${{ steps.app.outputs.token }}
+          path: config
+          persist-credentials: false
+      - name: Record the release as disabled
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          GITOPS_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 scripts/release_record.py --env "$ENVIRONMENT" --app "$APP" --mode disable --workdir config
+
+  remove:
+    name: List, wait or remove
+    needs: [request, disable]
+    # disable is skipped in the other modes; when it fails, nothing goes on
+    if: ${{ !cancelled() && needs.request.result == 'success' && needs.disable.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      REPO_NAME: ${{ github.event.repository.name }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ secrets.GCP_PROJECT_NUMBER }}
+      COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
+      COGNITO_APP_CLIENT_ID: ${{ vars.COGNITO_APP_CLIENT_ID }}
+      STATE_BUCKET: bckt-uscentral1-baseline-tfstate-${{ secrets.GCP_PROJECT_NUMBER }}-${{ inputs.environment }}
+      CONTRACT_BUCKET: bckt-uscentral1-baseline-contract-${{ secrets.GCP_PROJECT_NUMBER }}-${{ inputs.environment }}
+      PREVIEW_RUN: ${{ inputs.preview_run }}
+      PLAN_DIGEST: ${{ inputs.plan_digest }}
+      HIDE_VALUES: "true" # the logs of this repository are public
+    steps:
+      - *checkout
+      - name: Open the cloud session
+        uses: ./.github/actions/gcp-session
+        with:
+          provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service-account: ${{ env.DEPLOY_ACCOUNT }}-${{ inputs.environment }}@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      - name: List what would be removed
+        if: inputs.mode == 'list'
+        run: |
+          read -ra units <<<"$UNITS"
+          bash gcp/scripts/tf_units.sh preview-destroy "$ENVIRONMENT" "$RUNNER_TEMP/plans" "${units[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep '^kept|' gcp/scripts/leftovers.conf | awk -F'|' '{ print "- kept: " $2 " (cost: " $3 ")" }' >> "$GITHUB_STEP_SUMMARY"
+      - name: Save the plans of the removal
+        if: inputs.mode == 'list'
+        run: bash gcp/scripts/plans.sh save "$RUNNER_TEMP/plans" destroy | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Get the plans of the list
+        id: plans
+        if: inputs.mode == 'destroy'
+        run: bash gcp/scripts/plans.sh get "$RUNNER_TEMP/plans" destroy
+      - name: Wait until the entrance has no route
+        if: inputs.mode != 'list'
+        run: python3 gcp/scripts/smoke.py gone --bucket "$CONTRACT_BUCKET"
+      - name: Remove
+        if: inputs.mode == 'destroy'
+        run: |
+          read -ra units <<<"$UNITS"
+          bash gcp/scripts/tf_units.sh apply "$ENVIRONMENT" "$RUNNER_TEMP/plans" "${units[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Delete the plans
+        if: always() && steps.plans.outcome == 'success'
+        run: bash gcp/scripts/plans.sh delete
+      - name: List what is left
+        if: inputs.mode == 'destroy' && !cancelled()
+        run: bash gcp/scripts/leftovers.sh | tee -a "$GITHUB_STEP_SUMMARY"

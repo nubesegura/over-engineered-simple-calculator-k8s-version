@@ -1,8 +1,9 @@
 """HTTP inbound adapter (Starlette) same contract as `sls` and `ecs`.
 
-`create_app` mounts only the routes of one service, under both contract prefixes. The load
-balancer already verified the bearer token, so this adapter never verifies it: it only
-decodes the `sub` claim for the access log and never logs the token itself.
+`create_app` mounts only the routes of one service, under both contract prefixes. Without a
+verifier the load balancer already checked the bearer token, so this adapter only decodes the
+`sub` claim for the access log. With a verifier, every request except `/health` and the
+preflight of a known route needs a valid token. The token itself is never logged.
 
 Cross-cutting behavior lives in one ASGI middleware so that it also covers the router's own
 404 and 405 and any unexpected failure: request id, CORS preflight (answered without a token),
@@ -35,10 +36,17 @@ from calculator_core.adapters.inbound.http_errors import (
     http_status_response,
     input_error_response,
     internal_error_response,
+    unauthorized_response,
+    unavailable_response,
 )
 from calculator_core.adapters.serialization import calculation_response_to_json, history_to_json
 from calculator_core.application.errors import InvalidQueryError
 from calculator_core.application.ports.error_notifier import ErrorNotifier, InternalErrorReport
+from calculator_core.application.ports.token_verifier import (
+    TokenKeysUnavailableError,
+    TokenRejectedError,
+    TokenVerifier,
+)
 from calculator_core.application.use_cases.get_history import (
     DEFAULT_LIMIT,
     GetHistory,
@@ -64,6 +72,8 @@ MAX_BODY_BYTES = 4096
 _MAX_SUBJECT_CHARS = 128
 MAX_LOGGED_CHARS = 2000
 _TRACE_ROOT = re.compile(r"Root=([0-9A-Za-z-]{1,64})")
+# W3C trace context, version 00; an all-zero trace or parent id is not valid.
+_TRACEPARENT = re.compile(r"00-(?!0{32})([0-9a-f]{32})-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}")
 
 
 @dataclass(frozen=True)
@@ -75,6 +85,9 @@ class HttpAppConfig:
     cors_allowed_methods: str = "GET, POST, OPTIONS"
     cors_allowed_headers: str = "Content-Type, Authorization"
     cors_max_age_seconds: int = 600
+    api_prefixes: tuple[str, ...] = API_PREFIXES
+    # Request id from `traceparent` instead of the AWS load balancer header.
+    trace_context: bool = False
 
 
 @dataclass(frozen=True)
@@ -89,11 +102,12 @@ def create_app(
     set_log_context: LogContextSetter,
     calculation: CalculationRoute | None = None,
     history: GetHistory | None = None,
+    verifier: TokenVerifier | None = None,
 ) -> Starlette:
     """Build the ASGI app of one service: its routes, `/health` and the contract middleware."""
     routes = [Route(HEALTH_PATH, _health, methods=["GET"])]
     contract_paths: set[str] = set()
-    for prefix in API_PREFIXES:
+    for prefix in config.api_prefixes:
         if calculation is not None:
             path = f"{prefix}/{calculation.operation.value}"
             routes.append(
@@ -123,6 +137,7 @@ def create_app(
         notifier=notifier,
         set_log_context=set_log_context,
         preflight_paths=frozenset(contract_paths),
+        verifier=verifier,
     )
     return Starlette(
         routes=routes,
@@ -268,9 +283,19 @@ def _log_response(status: int, request_id: str, body: bytearray) -> None:
     )
 
 
-def _new_request_id(headers: Headers) -> str:
-    """Reuse the trace root of the load balancer so one id follows the request."""
-    match = _TRACE_ROOT.search(headers.get("x-amzn-trace-id", ""))
+def _bearer_token(header: str) -> str:
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        raise TokenRejectedError("A bearer token is required.")
+    return token.strip()
+
+
+def _new_request_id(headers: Headers, trace_context: bool) -> str:
+    """Reuse the trace id of the load balancer so one id follows the request."""
+    if trace_context:
+        match = _TRACEPARENT.fullmatch(headers.get("traceparent", ""))
+    else:
+        match = _TRACE_ROOT.search(headers.get("x-amzn-trace-id", ""))
     return match.group(1) if match else uuid.uuid4().hex
 
 
@@ -282,21 +307,28 @@ class _ContractMiddleware:
         notifier: ErrorNotifier,
         set_log_context: LogContextSetter,
         preflight_paths: frozenset[str],
+        verifier: TokenVerifier | None = None,
     ) -> None:
         self._app = app
         self._config = config
         self._notifier = notifier
         self._set_log_context = set_log_context
         self._preflight_paths = preflight_paths
+        self._verifier = verifier
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
         headers = Headers(scope=scope)
-        request_id = _new_request_id(headers)
+        request_id = _new_request_id(headers, self._config.trace_context)
         scope.setdefault("state", {})["request_id"] = request_id
-        subject = subject_from_authorization(headers.get("authorization"))
+        # With a verifier the user is logged only after the token has been checked.
+        subject = (
+            subject_from_authorization(headers.get("authorization"))
+            if self._verifier is None
+            else None
+        )
         self._set_log_context(request_id, subject)
         started = time.perf_counter()
         status = 500
@@ -335,12 +367,20 @@ class _ContractMiddleware:
             await send(message)
 
         try:
+            if self._verifier is not None and scope["path"] != HEALTH_PATH:
+                await self._authenticate(self._verifier, scope, request_id)
             await self._app(scope, receive, track)
         except Exception as error:
             if response_started:
                 raise
             response = await self._error_response(error, request_id, scope)
             await response(scope, receive, send)
+
+    async def _authenticate(self, verifier: TokenVerifier, scope: Scope, request_id: str) -> None:
+        token = _bearer_token(Headers(scope=scope).get("authorization", ""))
+        # In a thread: reading the signing keys is blocking I/O.
+        subject = await run_in_threadpool(verifier.verify, token)
+        self._set_log_context(request_id, subject[:_MAX_SUBJECT_CHARS])
 
     def _preflight(self) -> Response:
         return Response(
@@ -362,6 +402,13 @@ class _ContractMiddleware:
                 (scope.get("state") or {}).get("received", ""),
             )
             return input_error_response(error, request_id)
+        if isinstance(error, TokenRejectedError):
+            logger.warning("Token rejected: reason=%s request_id=%s", error, request_id)
+            return unauthorized_response(request_id)
+        if isinstance(error, TokenKeysUnavailableError):
+            logger.error("Token check unavailable: request_id=%s", request_id)
+            await self._notify(error, request_id)
+            return unavailable_response(request_id)
         logger.exception(
             "Internal error while processing the request: method=%s path=%s request_id=%s",
             scope["method"],

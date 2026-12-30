@@ -1,0 +1,286 @@
+name: Google Deploy
+
+# Deploys the Google Cloud version. By hand only, one mode per run:
+#   preview  shows the changes of the units, changes nothing, saves its plans and prints its run number and a digest
+#   apply    a later run, from the same commit, with those two values: applies exactly those plans
+#   release  runs both CI workflows, publishes the image of this commit, waits for its scan, records the release and checks the entrance
+# In the first deployment some units wait for others: preview and apply again until no unit waits. Before the first
+# release, the application is registered in the platform repository. Argo CD deploys: nothing here runs helm or kubectl.
+# Variables of the GitHub environment: COGNITO_USER_POOL_ID, COGNITO_APP_CLIENT_ID, GITOPS_APP_ID, CONFIG_REPOSITORY.
+# Secrets: GCP_PROJECT_ID, GCP_PROJECT_NUMBER, GCP_WIF_PROVIDER, GITOPS_APP_PRIVATE_KEY, and SMOKE_ID_TOKEN (optional: an
+# ID token of a temporary user, written just before the release and deleted after it).
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment (prod is refused for now)
+        type: choice
+        options: [dev, prod]
+        default: dev
+      mode:
+        description: preview = only show; apply = apply the plans of a preview; release = image and release
+        type: choice
+        options: [preview, apply, release]
+        default: preview
+      preview_run:
+        description: "Only for apply: number of the run that showed the changes"
+        type: string
+        required: false
+      plan_digest:
+        description: "Only for apply: digest that the same run printed"
+        type: string
+        required: false
+      accepted_findings:
+        description: "Only for release: serious findings of the image that the owner accepts, separated by commas"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gcp-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # with pipefail: a guard that stops must not be hidden by the pipe
+
+env:
+  UNITS: security registry identity history cursor storage values alarms
+  PROTECTED_TYPES: >-
+    google_firestore_database google_sql_database_instance google_sql_database google_storage_bucket
+    google_kms_key_ring google_kms_crypto_key google_secret_manager_secret google_artifact_registry_repository
+  DEPLOY_ACCOUNT: sa-calc-deploy
+  APP: calculator-gke
+  PYTHON_VERSION: "3.14"
+
+jobs:
+  request:
+    name: Check the request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refuse prod, other branches and an apply without its preview
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          REF: ${{ github.ref }}
+          MODE: ${{ inputs.mode }}
+          PREVIEW_RUN: ${{ inputs.preview_run }}
+          PLAN_DIGEST: ${{ inputs.plan_digest }}
+        run: |
+          [ "$ENVIRONMENT" = dev ] || { echo "::error::$ENVIRONMENT is not enabled"; exit 1; }
+          [ "$REF" = refs/heads/develop ] || { echo "::error::dev deploys only from develop"; exit 1; }
+          if [ "$MODE" = apply ] && ! [[ "$PREVIEW_RUN" =~ ^[0-9]+$ && "$PLAN_DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::apply needs preview_run and plan_digest, printed by the run in mode preview"; exit 1
+          fi
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Refuse local or unpinned blocks
+        run: bash gcp/scripts/source_guard.sh
+      - name: Check the data store of the environment
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: python3 gcp/scripts/preflight.py config --env "$ENVIRONMENT"
+      - name: Require the cost estimate
+        run: test -s docs/cost-estimate-gcp.md || { echo "::error::docs/cost-estimate-gcp.md is missing"; exit 1; }
+
+  preview:
+    name: Preview
+    needs: request
+    if: inputs.mode == 'preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env: &cloud
+      ENVIRONMENT: ${{ inputs.environment }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ secrets.GCP_PROJECT_NUMBER }}
+      GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+      COGNITO_USER_POOL_ID: ${{ vars.COGNITO_USER_POOL_ID }}
+      COGNITO_APP_CLIENT_ID: ${{ vars.COGNITO_APP_CLIENT_ID }}
+      REPO_NAME: ${{ github.event.repository.name }}
+      STATE_BUCKET: bckt-uscentral1-baseline-tfstate-${{ secrets.GCP_PROJECT_NUMBER }}-${{ inputs.environment }}
+      CONTRACT_BUCKET: bckt-uscentral1-baseline-contract-${{ secrets.GCP_PROJECT_NUMBER }}-${{ inputs.environment }}
+      PREVIEW_RUN: ${{ inputs.preview_run }}
+      PLAN_DIGEST: ${{ inputs.plan_digest }}
+      HIDE_VALUES: "true" # the logs of this repository are public
+    steps:
+      - &values
+        name: Require every value
+        run: |
+          for name in GCP_PROJECT_ID GCP_PROJECT_NUMBER GCP_WIF_PROVIDER COGNITO_USER_POOL_ID COGNITO_APP_CLIENT_ID; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set in the GitHub environment"; exit 1; }
+          done
+      - *checkout
+      - &session
+        name: Open the cloud session
+        uses: ./.github/actions/gcp-session
+        with:
+          provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service-account: ${{ env.DEPLOY_ACCOUNT }}-${{ inputs.environment }}@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+      - &contract
+        name: Check the published contracts
+        run: python3 gcp/scripts/preflight.py contract --env "$ENVIRONMENT" --bucket "$CONTRACT_BUCKET"
+      - name: Preview and guard
+        run: |
+          read -ra units <<<"$UNITS"
+          bash gcp/scripts/tf_units.sh preview "$ENVIRONMENT" "$RUNNER_TEMP/plans" "${units[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save the plans
+        run: bash gcp/scripts/plans.sh save "$RUNNER_TEMP/plans" deploy | tee -a "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    name: Apply the saved plans
+    needs: request
+    if: inputs.mode == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env: *cloud
+    steps:
+      - *values
+      - *checkout
+      - *session
+      - *contract
+      - name: Get the plans of the preview
+        id: plans
+        run: bash gcp/scripts/plans.sh get "$RUNNER_TEMP/plans" deploy
+      - name: Guard again and apply
+        run: |
+          read -ra units <<<"$UNITS"
+          bash gcp/scripts/tf_units.sh apply "$ENVIRONMENT" "$RUNNER_TEMP/plans" "${units[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Delete the plans
+        if: always() && steps.plans.outcome == 'success'
+        run: bash gcp/scripts/plans.sh delete
+      - name: Next step
+        run: |
+          {
+            echo "### Next step"
+            echo "Make a new preview, always: a unit can wait for another one, or use a value that this run changed. Apply again until every unit says no changes."
+            echo "Then, the first time, register the application (see the runbook). Then run the mode release."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  checks:
+    name: Checks
+    needs: request
+    if: inputs.mode == 'release'
+    uses: ./.github/workflows/gcp-ci.yml
+
+  core:
+    name: Checks of the shared code
+    needs: request
+    if: inputs.mode == 'release'
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    name: Publish and scan the image
+    needs: [checks, core]
+    if: inputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env: *cloud
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - *values
+      - *checkout
+      - *session
+      - *contract
+      - &published
+        name: Read the published values
+        id: published
+        run: python3 gcp/scripts/preflight.py published --env "$ENVIRONMENT" --bucket "$CONTRACT_BUCKET"
+      - name: Set up QEMU (arm64)
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Without a tag: the registry never deletes a tagged image, so the old ones would stay. One version per release.
+      - name: Build and publish by digest
+        id: publish
+        env:
+          IMAGE: ${{ steps.published.outputs.image_repository }}
+        run: |
+          gcloud auth configure-docker "${IMAGE%%/*}" --quiet
+          docker buildx build --platform linux/arm64 --provenance=false -f src/backend/Dockerfile.gcp \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --metadata-file "$RUNNER_TEMP/image.json" \
+            --output "type=image,name=$IMAGE,push-by-digest=true,push=true" src/backend
+          digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/image.json")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the build returned no digest"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf '### Image\n- commit: %s\n- digest: %s\n' "$GITHUB_SHA" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Stop on a serious finding with a fix
+        env:
+          IMAGE: ${{ steps.published.outputs.image_repository }}@${{ steps.publish.outputs.digest }}
+          ACCEPTED: ${{ inputs.accepted_findings }}
+        run: python3 gcp/scripts/preflight.py scan --image "$IMAGE" --project "$GCP_PROJECT_ID" --accept "$ACCEPTED" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  record:
+    name: Record the release
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: ${{ github.repository }}-gcp-config-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - *checkout
+      - name: Mint a token for the configuration repository (one hour)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.CONFIG_REPOSITORY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Clone the configuration repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.CONFIG_REPOSITORY }}
+          token: ${{ steps.app.outputs.token }}
+          path: config
+          persist-credentials: false
+      - name: Record the release
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          GITOPS_TOKEN: ${{ steps.app.outputs.token }}
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+          CHART_REVISION: ${{ github.sha }}
+        run: python3 scripts/release_record.py --env "$ENVIRONMENT" --app "$APP" --mode release --workdir config
+
+  smoke:
+    name: Check the entrance
+    needs: record
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env: *cloud
+    steps:
+      - *checkout
+      - *session
+      - *published
+      - name: Check the entrance
+        env:
+          SMOKE_ID_TOKEN: ${{ secrets.SMOKE_ID_TOKEN }}
+          FILES: ${{ steps.published.outputs.ingest_bucket }}
+        run: python3 gcp/scripts/smoke.py check --bucket "$CONTRACT_BUCKET" --files "$FILES" | tee -a "$GITHUB_STEP_SUMMARY"

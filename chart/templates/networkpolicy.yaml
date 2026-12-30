@@ -11,7 +11,7 @@ hold the proxy and the instance), aws (HTTPS to the AWS APIs through the NAT gat
 never to the VPC range) and podIdentity (credentials agent of the node). Probes of the kubelet come from the node
 itself and are not filtered by the agent.
 */}}
-{{- define "calc.egressRules" -}}
+{{- define "calc.aws.egressRules" -}}
 {{- $root := .root -}}
 {{- range $rule := .egress }}
 {{- if eq $rule "dns" }}
@@ -43,7 +43,7 @@ itself and are not filtered by the agent.
     - ipBlock:
         cidr: 0.0.0.0/0
         except:
-          - {{ $root.Values.network.vpcCidr }}
+          - {{ required "network.vpcCidr is required" $root.Values.network.vpcCidr }}
   ports:
     - protocol: TCP
       port: 443
@@ -60,7 +60,6 @@ itself and are not filtered by the agent.
 {{- end }}
 {{- end -}}
 {{- $ns := include "calc.namespace" . }}
-{{- $_ := required "network.vpcCidr is required" .Values.network.vpcCidr }}
 {{- $albCidrs := required "network.albCidrs is required (CIDRs of the public subnets where the load balancer nodes live)" .Values.network.albCidrs }}
 {{- if eq (include "calc.dataStore" .) "postgres" }}
 {{- $_ := required "network.databaseCidrs is required (CIDRs of the private subnets of the proxy and the instance)" .Values.network.databaseCidrs }}
@@ -109,5 +108,5 @@ spec:
           port: {{ $.Values.service.port }}
   {{- end }}
   egress:
-    {{- include "calc.egressRules" (dict "root" $ "egress" $egress) | nindent 4 }}
+    {{- include (printf "calc.%s.egressRules" $.Values.cloud) (dict "root" $ "egress" $egress) | nindent 4 }}
 {{- end }}

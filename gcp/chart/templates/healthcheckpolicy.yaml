@@ -1,0 +1,30 @@
+{{- /* Without a policy the load balancer would probe "/" over the Service port. */}}
+{{- $v := .Values.calculator }}
+{{- range $name, $w := $v.workloads }}
+{{- if eq $w.kind "http" }}
+---
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ $v.namespace.name }}
+  labels:
+    {{- include "calc.labels" (dict "root" $ "name" $name "component" "api") | nindent 4 }}
+spec:
+  default:
+    checkIntervalSec: 15
+    timeoutSec: 5
+    healthyThreshold: 2
+    unhealthyThreshold: 2
+    config:
+      type: HTTPS
+      httpsHealthCheck:
+        portSpecification: USE_FIXED_PORT
+        port: {{ $v.service.port }}
+        requestPath: {{ $v.probes.path }}
+  targetRef:
+    group: ""
+    kind: Service
+    name: {{ $name }}
+{{- end }}
+{{- end }}

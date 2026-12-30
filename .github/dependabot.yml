@@ -5,7 +5,7 @@
 #
 # The repository pins GitHub Actions by commit SHA (with the version in a trailing comment) and images by digest;
 # Dependabot keeps that style when it updates them. Not covered by Dependabot, so they are refreshed by hand:
-# the postgres service image of ci.yml (env POSTGRES_IMAGE), the Terraform, Terragrunt and Helm versions and checksums and the add-on versions.
+# the postgres service image of ci.yml (env POSTGRES_IMAGE), the Firestore image of gcp/scripts/ci_local.sh, the Terraform, Terragrunt and Helm versions and checksums and the add-on versions.
 version: 2
 
 updates:
@@ -49,12 +49,26 @@ updates:
       - /aws/terraform/environments/dev/storage
       - /aws/terraform/environments/dev/rotation
       - /aws/terraform/environments/dev/alarms
+      - /gcp/terraform/components/alarms
+      - /gcp/terraform/components/contracts
+      - /gcp/terraform/components/cursor
+      - /gcp/terraform/components/database
+      - /gcp/terraform/components/history
+      - /gcp/terraform/components/identity
+      - /gcp/terraform/components/registry
+      - /gcp/terraform/components/security
+      - /gcp/terraform/components/storage
+      - /gcp/terraform/components/values
     schedule:
       interval: weekly
       day: monday
       time: "06:00"
       timezone: Etc/UTC
     open-pull-requests-limit: 5
+    ignore:
+      # Used only by gcp/: the hashes of 3.8.1 and 3.9.1 hold 12 digits in a row, which the scan for account numbers refuses.
+      - dependency-name: hashicorp/random
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: "deps(terraform)"
     groups:
@@ -81,6 +95,7 @@ updates:
     directories:
       - /
       - /.github/actions/setup-iac
+      - /.github/actions/gcp-session
     schedule:
       interval: weekly
       day: monday

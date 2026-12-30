@@ -1,9 +1,8 @@
 # Tooling for local work and CI (not installed in the images). Install with: pip install -r requirements-dev.txt
 # moto is the AWS mock of the adapter tests; httpx is the transport of the Starlette test client.
 -r requirements.txt
+-r requirements-gcp.txt
 ast_serialize==0.12.1
-certifi==2026.10.18
-charset-normalizer==3.5.2
 click==8.5.0
 colorama==0.4.6
 coverage==7.16.2
@@ -26,7 +25,6 @@ Pygments==2.21.0
 pytest-cov==7.1.0
 pytest==9.1.1
 PyYAML==6.0.3
-requests==2.34.2
 responses==0.26.3
 rich==15.0.0
 ruff==0.16.10

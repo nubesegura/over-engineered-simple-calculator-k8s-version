@@ -1,0 +1,66 @@
+# Google Cloud values of the calculator, identical for every environment. The keys under "calculator" go to the shared
+# chart (../../chart/values.yaml explains them). What only exists after a deployment (addresses, names, accounts, the
+# image digest) is passed as parameters by the Argo CD application. No value in this chart is a secret.
+
+# Listener of the shared entrance, set by the platform
+gateway:
+  name: ""
+  namespace: ""
+  sectionName: ""
+  hostname: ""
+
+calculator:
+  cloud: gcp
+
+  # The platform registration owns the namespace
+  namespace:
+    create: false
+
+  # Set by the deployment: app.{projectId,dataStore,allowedOrigin}, app.firestoreDatabase (firestore),
+  # app.{dbHost,dbName} (postgres), auth.{userPoolId,appClientId}, cursor.secretId, ingest.{subscription,bucketName}
+  # and serviceAccounts.<name>.email
+  app:
+    dataStore: ""
+
+  network:
+    # Ranges of the Google load balancers and their health checks
+    albCidrs: [35.191.0.0/16, 130.211.0.0/22]
+
+  service:
+    appProtocol: HTTPS   # the load balancer talks TLS to the pods
+
+  # The load balancer learns late that a pod is leaving: the pod keeps answering meanwhile. The 90 seconds left are more
+  # than the 60 that the load balancer gives a request.
+  shutdown:
+    preStopSleepSeconds: 120
+    gracePeriodSeconds: 210
+
+  # Arm nodes. Some cluster versions need both labels, so they always go together.
+  # Spot nodes, not used: add cloud.google.com/gke-spot: "true"
+  nodeSelector:
+    cloud.google.com/compute-class: autopilot-arm
+    kubernetes.io/arch: arm64
+
+  # Name resolution and the metadata server are opened by the platform for the whole namespace
+  workloads:
+    add:
+      egress: [database, https]
+      routes: [/api/v1/add, /api/gke/v1/add]
+    sub:
+      egress: [database, https]
+      routes: [/api/v1/sub, /api/gke/v1/sub]
+    mul:
+      egress: [database, https]
+      routes: [/api/v1/mul, /api/gke/v1/mul]
+    div:
+      egress: [database, https]
+      routes: [/api/v1/div, /api/gke/v1/div]
+    history:
+      egress: [database, https]
+      routes: [/api/v1/history, /api/gke/v1/history]
+    ingest:
+      egress: [database, https]
+  # The migration only needs the database: its access token comes from the metadata server
+  migrate:
+    egress: [database]
+    activeDeadlineSeconds: 600   # it counts from the creation of the job, and Autopilot may have to add a node first

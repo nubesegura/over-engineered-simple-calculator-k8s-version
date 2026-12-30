@@ -1,0 +1,96 @@
+name: Google custom rules scan
+
+# Runs the organization custom Checkov rules on gcp/, like custom-rules-scan.yml on aws/: in this repository's own job,
+# because a public repository cannot call a reusable workflow of a private one, with the tool of the rules repository at
+# a pinned commit. Every github.* value reaches the shell only through env: variables.
+
+on:
+  push:
+    branches: [develop, main]
+    paths: &paths [gcp/**, .github/workflows/gcp-custom-rules-scan.yml]
+  pull_request:
+    branches: [develop, main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+env:
+  RULES_REPOSITORY: nubesegura/nubesegura-checkov-custom-rules
+  RULES_COMMIT: 698ec0039d0ea1c6c3c3a5558e38c0a38069d579 # v1.2.1
+  RULES_DISPLAY: v1.2.1
+  SCAN_DIRECTORY: gcp
+  BRANCH_ENVIRONMENTS: develop=dev,main=prod
+
+jobs:
+  gcp-custom-rules-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          persist-credentials: false
+
+      - name: Check out the rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ env.RULES_REPOSITORY }}
+          ref: ${{ env.RULES_COMMIT }}
+          token: ${{ secrets.CHECKOV_RULES_READ_TOKEN }}
+          path: checkov-custom-rules
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: checkov-custom-rules/requirements.txt
+
+      - name: Install Checkov
+        run: python -m pip install -r checkov-custom-rules/requirements.txt
+
+      - name: Resolve the environment
+        id: environment
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          cd checkov-custom-rules
+          errors="$RUNNER_TEMP/resolve-env.err"
+          output="$(python -m scripts.custom_scan resolve-env \
+            --event "$EVENT_NAME" --ref-name "$REF_NAME" --base-ref "$BASE_REF" --mapping "$BRANCH_ENVIRONMENTS" \
+            2> "$errors")" || { cat "$errors" >&2; exit 1; }
+          cat "$errors" >&2
+          environment="$(printf '%s\n' "$output" | tail -n 1)"
+          branch="$(sed -n 's/^branch: //p' "$errors" | head -n 1 | tr -d '\r\n')"
+          notice="$(sed -n 's/^notice: //p' "$errors" | head -n 1 | tr -d '\r\n')"
+          {
+            echo "environment=$environment"
+            echo "branch=$branch"
+            echo "notice=$notice"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Scan with the custom rules
+        env:
+          ENVIRONMENT: ${{ steps.environment.outputs.environment }}
+          BRANCH: ${{ steps.environment.outputs.branch }}
+          NOTICE: ${{ steps.environment.outputs.notice }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd checkov-custom-rules
+          python -m scripts.custom_scan scan \
+            --env="$ENVIRONMENT" \
+            --directory="$GITHUB_WORKSPACE/app/$SCAN_DIRECTORY" \
+            --repo="$REPOSITORY" \
+            --branch="$BRANCH" \
+            --event="$EVENT_NAME" \
+            --rules-ref="$RULES_DISPLAY" \
+            --notice="$NOTICE" \
+            --exceptions exceptions.yaml

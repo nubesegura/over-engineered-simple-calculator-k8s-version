@@ -1,0 +1,38 @@
+{{- /*
+Egress rules of the policies that the shared chart renders. Its policies already deny everything else and admit the
+load balancer ranges on the pod port. The platform opens name resolution and the metadata server for the namespace.
+  database  Cloud SQL, only with the postgres data store
+  https     Google APIs and Cognito; private, shared (100.64.0.0/10) and link-local addresses stay closed
+*/}}
+{{- define "calc.gcp.egressRules" -}}
+{{- $root := .root -}}
+{{- range $rule := .egress }}
+{{- if eq $rule "database" }}
+{{- if eq (include "calc.dataStore" $root) "postgres" }}
+- to:
+    {{- range $root.Values.network.databaseCidrs }}
+    - ipBlock:
+        cidr: {{ . }}
+    {{- end }}
+  ports:
+    - protocol: TCP
+      port: {{ $root.Values.network.databasePort }}
+{{- end }}
+{{- else if eq $rule "https" }}
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+          - 10.0.0.0/8
+          - 100.64.0.0/10
+          - 169.254.0.0/16
+          - 172.16.0.0/12
+          - 192.168.0.0/16
+  ports:
+    - protocol: TCP
+      port: 443
+{{- else }}
+{{- fail (printf "unknown egress rule %q (use database, https)" $rule) }}
+{{- end }}
+{{- end }}
+{{- end -}}

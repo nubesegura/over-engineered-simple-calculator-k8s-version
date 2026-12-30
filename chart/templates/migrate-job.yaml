@@ -35,6 +35,10 @@ spec:
       enableServiceLinks: false
       securityContext:
         {{- include "calc.podSecurityContext" . | nindent 8 }}
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: migrate
           image: {{ include "calc.image" . | quote }}
@@ -42,13 +46,7 @@ spec:
           args:
             - migrate
           env:
-            {{- include "calc.env" . | nindent 12 }}
-            - name: MASTER_SECRET_ARN
-              value: {{ required "app.masterSecretArn is required for the migrate job" .Values.app.masterSecretArn | quote }}
-            - name: MIGRATE_DEADLINE_SECONDS
-              value: {{ $m.activeDeadlineSeconds | quote }}
-            - name: DB_INSTANCE_HOST
-              value: {{ required "app.dbInstanceHost is required for the migrate job" .Values.app.dbInstanceHost | quote }}
+            {{- include (printf "calc.%s.podEnv" .Values.cloud) (dict "root" . "name" "migrate" "serviceAccount" $m.serviceAccount) | nindent 12 }}
           resources:
             {{- include "calc.resources" (dict "root" . "profile" $m.profile) | nindent 12 }}
           securityContext:
