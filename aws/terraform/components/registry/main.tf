@@ -12,7 +12,7 @@ locals {
 }
 
 module "repository" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/ecr-repository?ref=v0.9.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/ecr-repository?ref=v1.0.0"
 
   context        = var.context
   region_code    = var.region_code

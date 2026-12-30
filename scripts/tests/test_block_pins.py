@@ -31,3 +31,13 @@ def test_sources_and_commits(tmp_path: Path, ref: str, recorded: str, expected: 
     (tree / "block-pins.txt").write_text(f"v0.1.0 {commit}\n", encoding="utf-8")
 
     assert block_pins.main(tmp_path, str(remote)) == expected
+
+
+def test_a_block_may_be_in_the_folder_of_its_cloud() -> None:
+    paths = ("aws/sqs-queue", "gcp/secret", "azure/secret", "gcp/a/b")
+    assert [bool(block_pins.BLOCK.fullmatch(SOURCE.replace("sqs-queue", path) + "v1.0.0")) for path in paths] == [
+        True,
+        True,
+        False,
+        False,
+    ]

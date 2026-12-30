@@ -54,7 +54,7 @@ locals {
 }
 
 module "workload" {
-  source   = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/eks-pod-identity?ref=v0.10.0"
+  source   = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/eks-pod-identity?ref=v1.0.0"
   for_each = local.workloads
 
   context     = var.context

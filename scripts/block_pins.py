@@ -23,7 +23,7 @@ ANY_SOURCE = re.compile(
 )
 SOURCE_LINE = re.compile(r'\s*source\s*=\s*"([^"]*)"\s*(?:(?:#|//).*)?')
 BLOCK = re.compile(
-    r"git::https://github\.com/nubesegura/nubesegura-terraform-modules\.git//blocks/[a-z0-9-]+"
+    r"git::https://github\.com/nubesegura/nubesegura-terraform-modules\.git//blocks/(?:(?:aws|gcp)/)?[a-z0-9-]+"
     r"\?ref=(v\d+\.\d+\.\d+)"
 )
 LOCAL_UNIT = re.compile(

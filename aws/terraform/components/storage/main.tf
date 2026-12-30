@@ -103,7 +103,7 @@ locals {
 }
 
 module "dead_letter_queue" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/sqs-queue?ref=v0.10.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/sqs-queue?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
@@ -116,7 +116,7 @@ module "dead_letter_queue" {
 }
 
 module "ingest_queue" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/sqs-queue?ref=v0.10.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/sqs-queue?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
@@ -141,7 +141,7 @@ resource "aws_sqs_queue_redrive_allow_policy" "dead_letter" {
 }
 
 module "bucket" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/s3-bucket?ref=v0.10.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/s3-bucket?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
@@ -169,7 +169,7 @@ resource "aws_s3_bucket_notification" "ingest" {
 }
 
 module "ingest_identity" {
-  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/eks-pod-identity?ref=v0.10.0"
+  source = "git::https://github.com/nubesegura/nubesegura-terraform-modules.git//blocks/aws/eks-pod-identity?ref=v1.0.0"
 
   context     = var.context
   region_code = var.region_code
