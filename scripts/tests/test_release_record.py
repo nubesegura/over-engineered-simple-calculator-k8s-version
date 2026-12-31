@@ -585,6 +585,22 @@ def test_prod_ignores_open_pull_requests_of_other_applications(prod_workdir: Pat
     assert len(api.requests) == 1
 
 
+@pytest.mark.parametrize(
+    ("app", "other"),
+    [("calculator", "calculator-gke"), ("calculator-gke", "calculator"), ("calculator", "calculator-2")],
+)
+def test_each_application_sees_only_its_own_release_pull_requests(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch, app: str, other: str
+) -> None:
+    monkeypatch.setenv("GITOPS_TOKEN", "example-token")
+    api.open_pulls = [open_pull(other, "4100"), open_pull(other, "manual")]
+    rr.refuse_open_release_pull_request("acme/gitops-prod", app)
+    for run_id in ("4101", "manual"):
+        api.open_pulls = [open_pull(other, "4100"), open_pull(app, run_id)]
+        with pytest.raises(rr.RecordError, match=f"pull/{run_id}"):
+            rr.refuse_open_release_pull_request("acme/gitops-prod", app)
+
+
 def test_prod_deletes_the_pushed_branch_when_the_api_refuses(prod_workdir: Path, remote: Path, api: FakeApi) -> None:
     api.status = 403
     assert run(prod_workdir, env="prod") == 1

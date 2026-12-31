@@ -282,7 +282,7 @@ The platform must still be deployed: the removal reads its contract and asks its
    gh workflow run gcp-destroy.yml --ref develop -f environment=dev -f mode=list
    ```
 
-2. **Switch the release off.** The run waits until the entrance has no route of the calculator:
+2. **Switch the release off.** The run waits until the entrance does not serve the calculator: it has no route (404, three times in a row), or the TLS handshake is refused while port 80 redirects, as without an active certificate (20 times in a row, some 5 minutes). Any other answer restarts the count, and any other failure to connect ends in a stopped run:
 
    ```bash
    gh workflow run gcp-destroy.yml --ref develop -f environment=dev -f mode=disable \
