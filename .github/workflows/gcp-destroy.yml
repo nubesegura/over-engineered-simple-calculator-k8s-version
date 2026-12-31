@@ -2,7 +2,7 @@ name: Google Destroy
 
 # Removes the Google Cloud version. By hand only, never prod, one mode per run and in this order:
 #   list     (default) shows what would be removed and what is kept, saves that plan, prints its run number and a digest
-#   disable  switches the release off in the configuration repository and waits until the entrance has no route
+#   disable  switches the release off in the configuration repository and waits until the entrance does not serve it
 #   destroy  a later run with the repository name typed in "confirm" and the two values of a "list" of the same commit:
 #            repeats the wait and removes exactly what that run listed
 # Between disable and destroy, the application is removed from the platform repository. After a run that stopped, list
@@ -155,7 +155,7 @@ jobs:
         id: plans
         if: inputs.mode == 'destroy'
         run: bash gcp/scripts/plans.sh get "$RUNNER_TEMP/plans" destroy
-      - name: Wait until the entrance has no route
+      - name: Wait until the entrance does not serve the calculator
         if: inputs.mode != 'list'
         run: python3 gcp/scripts/smoke.py gone --bucket "$CONTRACT_BUCKET"
       - name: Remove

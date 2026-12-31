@@ -107,21 +107,45 @@ def test_an_incomplete_document_stops(monkeypatch: pytest.MonkeyPatch, document:
     assert smoke.main(["gone", "--bucket", "contracts"]) == 1
 
 
+# Answers of curl over HTTPS, as (exit status, HTTP code)
+NO_ROUTE = (0, "404")
+NO_CERTIFICATE = (35, "000")  # the address answers TCP and refuses the TLS handshake
+NO_NETWORK = (7, "000")
+
+
 @pytest.mark.parametrize(
-    ("answers", "code"),
+    ("answers", "plain", "code"),
     [
-        (["200", "404", "503", "404", "404", "404"], 0),
-        (["404", "404", "401"], 1),  # a single good answer of a pod is enough to go on waiting
-        (["000"], 1),  # no connection proves nothing
+        ([(0, "200"), NO_ROUTE, (0, "503"), NO_ROUTE, NO_ROUTE, NO_ROUTE], "301", 0),
+        ([NO_ROUTE, NO_ROUTE, (0, "401")], "301", 1),  # a single good answer of a pod is enough to go on waiting
+        ([NO_CERTIFICATE], "301", 0),
+        ([NO_CERTIFICATE], "000", 1),  # nothing answers on port 80 either: a failure of the network, not a proof
+        ([NO_CERTIFICATE], "200", 1),  # not the redirect of the entrance
+        ([NO_ROUTE, NO_ROUTE, NO_ROUTE, (0, "401")], "301", 0),
+        ([NO_CERTIFICATE] * 20 + [(0, "401")], "301", 0),
+        ([NO_CERTIFICATE] * 19 + [(0, "401")], "301", 1),  # it may be a fault, or the release is not off yet
+        ([NO_CERTIFICATE] * 19 + [NO_NETWORK] + [NO_CERTIFICATE] * 19 + [(0, "401")], "301", 1),  # the count restarts
+        ([NO_CERTIFICATE] * 19 + [NO_ROUTE] * 2 + [(0, "401")], "301", 1),  # the two proofs do not add up
+        ([NO_NETWORK], "301", 1),  # no connection proves nothing
+        ([(28, "000")], "301", 1),  # nor a timeout
+        ([(60, "000")], "301", 1),  # a certificate is served, so the entrance may work for other clients
     ],
 )
 def test_the_removal_waits_for_the_entrance(
-    entrance: Entrance, monkeypatch: pytest.MonkeyPatch, answers: list[str], code: int
+    entrance: Entrance,
+    monkeypatch: pytest.MonkeyPatch,
+    answers: list[tuple[int, str]],
+    plain: str,
+    code: int,
 ) -> None:
     def curl(command: list[str], **_: Any) -> Any:
-        assert "api-gke.example.invalid:443:192.0.2.10" in command
-        value = answers.pop(0) if len(answers) > 1 else answers[0]
-        return type("Done", (), {"stdout": value})()
+        if command[-1].startswith("http://"):
+            assert "api-gke.example.invalid:80:192.0.2.10" in command
+            status, value = 0 if plain != "000" else 7, plain
+        else:
+            assert "api-gke.example.invalid:443:192.0.2.10" in command
+            status, value = answers.pop(0) if len(answers) > 1 else answers[0]
+        return type("Done", (), {"returncode": status, "stdout": value})()
 
     monkeypatch.setattr(subprocess, "run", curl)
     assert smoke.main(["gone", "--bucket", "contracts"]) == code

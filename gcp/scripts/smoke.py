@@ -3,7 +3,7 @@
 
     smoke.py check   --bucket CONTRACTS --files BUCKET     401 without a token; with SMOKE_ID_TOKEN (an ID token of a
                                                            temporary user): history, the four operations and one CSV row
-    smoke.py gone    --bucket CONTRACTS                    waits until the entrance has no route of the calculator
+    smoke.py gone    --bucket CONTRACTS                    waits until the entrance does not serve the calculator
 
 The logs are public: host, address and token are never printed. Without a token, "check" says what stays unproven.
 """
@@ -31,6 +31,11 @@ from preflight import PreflightError, gcloud, read_document  # noqa: E402
 HISTORY = "/api/v1/history"
 OPERATIONS = {"add": 10.5, "sub": 5.5, "mul": 20.0, "div": 3.2}  # of 8 and 2.5
 NO_ROUTE = "404"  # what the entrance answers for a host without routes
+TLS_REFUSED = 35  # exit status of curl: the handshake failed, as it does for a host without an active certificate
+TO_HTTPS = "301"  # what the entrance answers on port 80, whatever the certificate
+NO_ROUTE_IN_A_ROW = 3
+# Some 5 minutes: a refused handshake says nothing about the release, which needs time to be switched off
+TLS_REFUSED_IN_A_ROW = 20
 
 
 def entrance(bucket: str) -> tuple[str, str]:
@@ -108,17 +113,34 @@ def check(bucket: str, files: str, token: str, attempts: int = 60, wait: float =
     return 0 if check_file(base, token, files) and operations else 1
 
 
-def gone(bucket: str, attempts: int = 60, wait: float = 15.0) -> int:
-    """The address comes from the contract, so a missing DNS record does not look like a removed entrance."""
-    host, address = entrance(bucket)
+def probe(scheme: str, host: str, address: str) -> tuple[int, str]:
+    """Exit status of curl and HTTP code of the history at that address; 000 without an answer."""
+    port = 443 if scheme == "https" else 80
     command = ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "10"]
-    command += ["--resolve", f"{host}:443:{address}", f"https://{host}{HISTORY}"]
-    in_a_row, code = 0, ""
+    command += ["--resolve", f"{host}:{port}:{address}", f"{scheme}://{host}{HISTORY}"]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+    return done.returncode, done.stdout
+
+
+def gone(bucket: str, attempts: int = 60, wait: float = 15.0) -> int:
+    """The address comes from the contract, so a missing DNS record does not look like a removed entrance.
+
+    Not served means, in a row, either no route (404 over HTTPS, 3 times) or a TLS handshake that is refused while
+    port 80 of the same address redirects (20 times), as without an active certificate. The calculator has its route
+    only on HTTPS. The deployment account cannot read the state of the certificate or of the route.
+    """
+    host, address = entrance(bucket)
+    in_a_row, code, proof = 0, "", ""
     for _ in range(attempts):
-        code = subprocess.run(command, capture_output=True, text=True, check=False).stdout  # noqa: S603
-        in_a_row = in_a_row + 1 if code == NO_ROUTE else 0
-        if in_a_row == 3:
-            print("The entrance has no route of the calculator.")
+        status, code = probe("https", host, address)
+        previous, proof, needed = proof, "", 0
+        if code == NO_ROUTE:
+            proof, needed = "The entrance has no route of the calculator.", NO_ROUTE_IN_A_ROW
+        elif status == TLS_REFUSED and probe("http", host, address)[1] == TO_HTTPS:
+            proof, needed = "The entrance refuses the TLS handshake, so it does not serve it.", TLS_REFUSED_IN_A_ROW
+        in_a_row = (in_a_row + 1 if proof == previous else 1) if proof else 0
+        if proof and in_a_row == needed:
+            print(proof)
             return 0
         time.sleep(wait)
     print(f"::error::the entrance still answers {code} (000 = no connection), so nothing was removed", file=sys.stderr)

@@ -234,10 +234,11 @@ def refuse_open_release_pull_request(slug: str, app: str) -> None:
     Reads one page, newest first (100 entries): a release pull request is recent, so it is on that page.
     """
     pulls = call_api(f"{slug}/pulls?state=open&sort=created&direction=desc&per_page=100")
-    prefix = f"release/{app}-"
+    # The whole name, not a prefix: the name of one application may start like another (calculator, calculator-gke)
+    own = re.compile(rf"release/{re.escape(app)}-(?:[0-9]+|manual)-[0-9]{{1,3}}")
     for pull in pulls if isinstance(pulls, list) else []:
         head = pull.get("head", {}).get("ref", "") if isinstance(pull, dict) else ""
-        if head.startswith(prefix):
+        if own.fullmatch(head):
             raise RecordError(
                 f"a release pull request of {app} is still open ({pull.get('html_url')}): merge or close it"
             )
