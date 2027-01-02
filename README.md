@@ -18,6 +18,7 @@ A version for Google Cloud (GKE) lives in `gcp/`, with the same API, users and c
 - [Architecture](docs/architecture.md): resources, security, cost, diagrams.
 - Google Cloud version: [runbook](docs/runbook-gcp.md) and [cost estimate](docs/cost-estimate-gcp.md).
 - [API](docs/openapi.yaml) and [decisions](docs/adr/README.md).
+- [Guided tutorial](docs-es/tutorial.html) (Spanish, HTML): deploy it by hand on its own EKS cluster, then delete everything. Not yet run in a real account.
 
 ## Use
 
